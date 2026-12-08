@@ -1,0 +1,6 @@
+{
+  "name": "Sector 51: Last Survivor",
+  "description": "لعبة بقاء ورعب ثلاثية الأبعاد في المنطقة 51 — مقدمة سينمائية ثلاثية الأبعاد تتحول إلى منظور الشخص الأول مع أسلحة ودروع متدرجة ومهام مخفية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
