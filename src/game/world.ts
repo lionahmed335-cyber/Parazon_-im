@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { MaterialPalette } from './materials';
 import {
   createArmorStand,
+  createBedsideNightstand,
   createContainmentTube,
   createLabBed,
   createLabTerminal,
+  createMetalLocker,
 } from './models';
 
 export const FLOOR_HEIGHT = 4.5;
@@ -393,7 +395,7 @@ export function buildArea51World(mats: MaterialPalette): BuiltWorld {
       );
       step.position.set(
         0,
-        t * dy,
+        t * dy - 0.12,
         t * dz,
       );
       step.receiveShadow = true;
@@ -505,21 +507,56 @@ export function buildArea51World(mats: MaterialPalette): BuiltWorld {
   // Stairwell divider wall on East (leaves entry open at Z = 9..13)
   addWall(8.5, 0, -3.5, 0.45, FLOOR_HEIGHT, 19.0, 0);
 
-  // Player's Bed & Stash underneath
+  // Player's Bed & Stash underneath + Nightstand + Locker + Warm Lamp Light
   const playerBed = createLabBed(mats);
   playerBed.position.set(-12.8, 0, 9.8);
   group.add(playerBed);
 
-  // Karim's Bed
+  const nightstand = createBedsideNightstand(mats);
+  nightstand.position.set(-14.6, 0, 8.8);
+  group.add(nightstand);
+
+  const dormLight = new THREE.PointLight(0xffb86c, 2.1, 11, 1.5);
+  dormLight.position.set(-13.8, 1.4, 8.8);
+  group.add(dormLight);
+
+  const playerLocker = createMetalLocker(mats);
+  playerLocker.position.set(-14.8, 0, 4.0);
+  playerLocker.rotation.y = Math.PI / 2;
+  group.add(playerLocker);
+
+  // Karim's Bed & Locker
   const karimBed = createLabBed(mats);
   karimBed.position.set(-12.8, 0, -9.8);
   group.add(karimBed);
+
+  const karimLocker = createMetalLocker(mats);
+  karimLocker.position.set(-14.8, 0, -4.5);
+  karimLocker.rotation.y = Math.PI / 2;
+  group.add(karimLocker);
 
   // Floor 1 Lab desk & glowing alarm monitor
   const desk1 = createLabTerminal(mats, mats.emissiveRed);
   desk1.position.set(-10.5, 0, 5.2);
   desk1.rotation.y = Math.PI / 2;
   group.add(desk1);
+
+  // Corridor overhead pipes & blood stains near attacked employee
+  const pipeGeo = new THREE.CylinderGeometry(0.11, 0.11, 24, 10);
+  pipeGeo.rotateX(Math.PI / 2);
+  [-2.2, 2.2].forEach((px) => {
+    const pipe = new THREE.Mesh(pipeGeo, mats.brushedSteel);
+    pipe.position.set(px, FLOOR_HEIGHT - 0.38, 0);
+    group.add(pipe);
+  });
+
+  const bloodPool = new THREE.Mesh(
+    new THREE.CircleGeometry(1.1, 16),
+    mats.bloodMat,
+  );
+  bloodPool.rotation.x = -Math.PI / 2;
+  bloodPool.position.set(-2.1, 0.02, 4.9);
+  group.add(bloodPool);
 
   // =====================================================
   // FLOOR 2: BIO-LABS, CONTAINMENT & ANTIDOTE SYNTHESIS

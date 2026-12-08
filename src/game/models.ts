@@ -240,6 +240,13 @@ export function createArticulatedCharacter(
   head.add(jaw);
 
   // Brow & Nose bridge for realistic facial silhouette
+  const brow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.135, 0.022, 0.045),
+    skinMat,
+  );
+  brow.position.set(0, 0.125, 0.095);
+  head.add(brow);
+
   const nose = new THREE.Mesh(
     new THREE.ConeGeometry(0.018, 0.055, 8),
     skinMat,
@@ -247,6 +254,27 @@ export function createArticulatedCharacter(
   nose.position.set(0, 0.088, 0.118);
   nose.rotation.x = Math.PI * 0.42;
   head.add(nose);
+
+  // Ears
+  [-1, 1].forEach((side) => {
+    const ear = new THREE.Mesh(
+      new THREE.SphereGeometry(0.022, 8, 8),
+      skinMat,
+    );
+    ear.scale.set(0.45, 1.25, 0.75);
+    ear.position.set(side * 0.105, 0.092, 0.0);
+    head.add(ear);
+  });
+
+  // Zombie snarl mouth & teeth
+  if (isZombie) {
+    const mouth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.068, 0.026, 0.024),
+      mats.bloodMat,
+    );
+    mouth.position.set(0, 0.042, 0.104);
+    head.add(mouth);
+  }
 
   // Eyes (glowing bio-infected eyes for zombies, natural for humans)
   const eyeMat = isZombie ? mats.emissiveRed : mats.gunPolymer;
@@ -258,6 +286,35 @@ export function createArticulatedCharacter(
     eye.position.set(side * 0.04, 0.108, 0.098);
     head.add(eye);
   });
+
+  // Tactical belt + holster + lab coat collar
+  const belt = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.158, 0.162, 0.055, 16),
+    mats.gunPolymer,
+  );
+  belt.scale.set(1.16, 1.0, 0.78);
+  belt.position.set(0, 0.06, 0);
+  torso.add(belt);
+
+  if (!isZombie || role === 'zombie_security') {
+    const holster = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.13, 0.085),
+      mats.gunPolymer,
+    );
+    holster.position.set(0.185, -0.02, 0.02);
+    torso.add(holster);
+  }
+
+  if (role === 'player_cutscene' || role === 'dr_sami' || role === 'zombie_researcher') {
+    const lapel = new THREE.Mesh(
+      new THREE.TorusGeometry(0.095, 0.018, 8, 16, Math.PI * 1.4),
+      mats.labCoat,
+    );
+    lapel.rotation.x = Math.PI * 0.42;
+    lapel.rotation.z = Math.PI * 0.8;
+    lapel.position.set(0, 0.51, 0.02);
+    torso.add(lapel);
+  }
 
   // Hair / Helmet / Glasses per role
   if (role === 'commander_tariq' || role === 'zombie_security') {
@@ -370,7 +427,9 @@ export function createArticulatedCharacter(
 
     const kneeCap = new THREE.Mesh(
       new THREE.SphereGeometry(0.055, 10, 8),
-      pantsMat,
+      role === 'commander_tariq' || role === 'zombie_security'
+        ? mats.gunPolymer
+        : pantsMat,
     );
     knee.add(kneeCap);
 
@@ -453,11 +512,19 @@ export function animateCharacterRig(
   const t = time + phaseOffset;
 
   if (mode === 'lying') {
+    // Rotate flat onto the bed mattress cleanly (hips at local origin so nothing sinks below y=0!)
     rig.root.rotation.x = -Math.PI / 2;
-    rig.hips.position.y = 0.22;
-    rig.torso.rotation.x = 0.05;
-    rig.leftShoulder.rotation.set(0.15, 0, -0.2);
-    rig.rightShoulder.rotation.set(0.15, 0, 0.2);
+    rig.hips.position.y = 0.0;
+    rig.torso.rotation.set(0.02, 0, 0);
+    rig.head.rotation.set(0.15, Math.sin(t * 0.9) * 0.08, 0);
+    rig.leftShoulder.rotation.set(0.08, 0, -0.18);
+    rig.leftElbow.rotation.set(-0.22, 0, 0);
+    rig.rightShoulder.rotation.set(0.08, 0, 0.18);
+    rig.rightElbow.rotation.set(-0.22, 0, 0);
+    rig.leftHip.rotation.set(0, 0, 0);
+    rig.leftKnee.rotation.set(0.08, 0, 0);
+    rig.rightHip.rotation.set(0, 0, 0);
+    rig.rightKnee.rotation.set(0.05, 0, 0);
     return;
   }
 
@@ -833,13 +900,29 @@ export function createFragGrenadeMesh(mats: MaterialPalette): THREE.Group {
 export function createLabBed(mats: MaterialPalette): THREE.Group {
   const g = new THREE.Group();
   const frame = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 0.22, 2.2),
+    new THREE.BoxGeometry(1.24, 0.16, 2.24),
     mats.brushedSteel,
   );
   frame.position.y = 0.28;
   frame.castShadow = true;
   frame.receiveShadow = true;
   g.add(frame);
+
+  // Headboard & footboard
+  const headboard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.26, 0.72, 0.08),
+    mats.gunMetal,
+  );
+  headboard.position.set(0, 0.56, -1.1);
+  headboard.castShadow = true;
+  g.add(headboard);
+
+  const footboard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.26, 0.48, 0.07),
+    mats.gunMetal,
+  );
+  footboard.position.set(0, 0.44, 1.1);
+  g.add(footboard);
 
   // Legs leaving clear space underneath for hidden weapon stash
   [
@@ -857,28 +940,86 @@ export function createLabBed(mats: MaterialPalette): THREE.Group {
   });
 
   const mattress = new THREE.Mesh(
-    new THREE.BoxGeometry(1.12, 0.18, 2.1),
+    new THREE.BoxGeometry(1.14, 0.18, 2.12),
+    mats.labCoat,
+  );
+  mattress.position.y = 0.45;
+  mattress.castShadow = true;
+  mattress.receiveShadow = true;
+  g.add(mattress);
+
+  const blanket = new THREE.Mesh(
+    new THREE.BoxGeometry(1.16, 0.08, 1.38),
     mats.fabricBed,
   );
-  mattress.position.y = 0.48;
-  mattress.castShadow = true;
-  g.add(mattress);
+  blanket.position.set(0, 0.54, 0.34);
+  blanket.castShadow = true;
+  g.add(blanket);
 
   const pillow = new THREE.Mesh(
     new THREE.SphereGeometry(0.24, 14, 10),
     mats.labCoat,
   );
-  pillow.scale.set(1.5, 0.36, 0.85);
-  pillow.position.set(0, 0.6, -0.78);
+  pillow.scale.set(1.55, 0.34, 0.82);
+  pillow.position.set(0, 0.59, -0.82);
   g.add(pillow);
 
   // Stash crate tucked under bed
   const stash = new THREE.Mesh(
-    new THREE.BoxGeometry(0.45, 0.16, 0.55),
+    new THREE.BoxGeometry(0.48, 0.16, 0.58),
     mats.commanderArmor,
   );
   stash.position.set(0.2, 0.08, 0.25);
   g.add(stash);
+
+  return g;
+}
+
+export function createBedsideNightstand(mats: MaterialPalette): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.62, 0.52),
+    mats.concreteDark,
+  );
+  body.position.y = 0.31;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+
+  const lampBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.1, 0.18, 12),
+    mats.brushedSteel,
+  );
+  lampBase.position.y = 0.71;
+  g.add(lampBase);
+
+  const lampShade = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.16, 0.16, 14),
+    mats.emissiveAmber,
+  );
+  lampShade.position.y = 0.86;
+  g.add(lampShade);
+
+  return g;
+}
+
+export function createMetalLocker(mats: MaterialPalette): THREE.Group {
+  const g = new THREE.Group();
+  const cab = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 2.15, 0.58),
+    mats.brushedSteel,
+  );
+  cab.position.y = 1.075;
+  cab.castShadow = true;
+  cab.receiveShadow = true;
+  g.add(cab);
+
+  const seam = new THREE.Mesh(
+    new THREE.BoxGeometry(0.02, 2.0, 0.03),
+    mats.gunPolymer,
+  );
+  seam.position.set(0, 1.08, 0.29);
+  g.add(seam);
 
   return g;
 }

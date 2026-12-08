@@ -73,8 +73,9 @@ export default function App() {
   const [showTouchControls, setShowTouchControls] = useState(() => {
     if (typeof window === 'undefined') return true;
     return (
+      navigator.maxTouchPoints > 0 ||
       window.matchMedia('(pointer: coarse)').matches ||
-      window.innerWidth <= 1024
+      window.innerWidth <= 1280
     );
   });
 

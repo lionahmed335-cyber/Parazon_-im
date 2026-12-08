@@ -368,8 +368,9 @@ export class Sector51Engine {
             ? 'zombie_mutant'
             : 'zombie_researcher';
       const rig = createArticulatedCharacter(role, this.mats, id);
-      const y = floorIndex * FLOOR_HEIGHT;
-      rig.root.position.set(x, y, z);
+      const baseFloorY = floorIndex * FLOOR_HEIGHT;
+      const surface = resolveFloorHeight(x, z, baseFloorY, this.world.ramps);
+      rig.root.position.set(x, surface.y, z);
       this.scene.add(rig.root);
 
       const maxHp =
@@ -382,7 +383,7 @@ export class Sector51Engine {
       const entity: ZombieEntity = {
         id,
         variant,
-        floorIndex,
+        floorIndex: surface.floorIndex,
         rig,
         position: rig.root.position,
         hp: maxHp,
@@ -400,8 +401,8 @@ export class Sector51Engine {
       this.hitMeshes.push(rig.headHitMesh, rig.bodyHitMesh);
     };
 
-    // Staircase intro zombie (killed during intro beat or right at start)
-    addZ(this.stairZombieId, 'researcher', 0, 11.8, 4.5);
+    // Staircase intro zombie standing cleanly ON TOP of the staircase steps
+    addZ(this.stairZombieId, 'researcher', 0, 11.8, 3.5);
 
     // Floor 1 zombies
     addZ('z_f1_1', 'researcher', 0, 1.5, -5.0);
@@ -621,10 +622,12 @@ export class Sector51Engine {
       if (next === 'gunshot_alert') {
         soundEngine.playGunshot('ak47');
         soundEngine.playAlarmPulse();
+        soundEngine.playHeartbeat();
       } else if (next === 'corridor_attack') {
         this.world.doors.player_door.isOpen = true;
         soundEngine.playDoorSlam();
         soundEngine.playZombieGroan(true);
+        soundEngine.playCinematicSting(true);
       } else if (next === 'search_under_bed') {
         this.world.doors.player_door.isOpen = false;
         soundEngine.playDoorSlam();
@@ -635,6 +638,8 @@ export class Sector51Engine {
         this.world.doors.karim_door.isOpen = true;
         soundEngine.playDoorSlam();
         soundEngine.playZombieGroan(true);
+        soundEngine.playHeartbeat();
+        soundEngine.playCinematicSting(true);
       } else if (next === 'staircase_zombie') {
         this.world.doors.karim_door.isOpen = false;
         soundEngine.playDoorSlam();
@@ -648,10 +653,11 @@ export class Sector51Engine {
           stairZ.state = 'dead';
           this.kills += 1;
           this.headshots += 1;
+          const szPos = stairZ.rig.root.position;
           this.spawnSparks(
-            new THREE.Vector3(11.8, 1.7, 4.5),
+            new THREE.Vector3(szPos.x, szPos.y + 1.5, szPos.z),
             0x880808,
-            14,
+            16,
           );
         }
         this.enterFirstPersonAtStairs();
@@ -671,11 +677,13 @@ export class Sector51Engine {
     if (this.armorTier === 'none') {
       this.equipArmor('basic');
     }
-    this.playerPos.set(11.8, 1.55, 5.8);
-    this.currentFloor = 0;
+    const startSurf = resolveFloorHeight(11.8, 6.2, 0, this.world.ramps);
+    this.playerPos.set(11.8, startSurf.y, 6.2);
+    this.currentFloor = startSurf.floorIndex;
     this.yaw = 0; // Facing up the stairs toward Floor 2!
-    this.pitch = 0.08;
+    this.pitch = 0.1;
     this.viewModelGroup.visible = true;
+    soundEngine.playWeaponSwitch();
     this.showBanner(
       'مهمة النجاة',
       'اصعد إلى الطابق الثاني لدراسة الزومبي وتحضير الترياق المؤقت لصديقك كريم!',
@@ -743,7 +751,7 @@ export class Sector51Engine {
     this.isReloading = false;
     this.reloadTimer = 0;
     this.rebuildWeaponViewModel();
-    soundEngine.playPickup();
+    soundEngine.playWeaponSwitch();
     this.emitHud();
   }
 
@@ -794,6 +802,7 @@ export class Sector51Engine {
 
   public setScanning(active: boolean) {
     this.isScanning = active;
+    soundEngine.setScannerHum(active);
     if (!active) {
       this.scanProgress = 0;
       this.scanTarget = null;
@@ -1025,6 +1034,7 @@ export class Sector51Engine {
   private equipArmor(tier: ArmorTier) {
     this.armorTier = tier;
     this.armor = ARMOR_SPECS[tier].maxArmor;
+    soundEngine.playArmorEquip();
     if (this.phase === 'playing') {
       this.rebuildWeaponViewModel();
     }
@@ -1255,6 +1265,7 @@ export class Sector51Engine {
   private updateIntroSequence(dt: number) {
     this.introStageTime += dt;
     const t = this.elapsed;
+    const st = this.introStageTime;
 
     // Animate intro hallway characters
     animateCharacterRig(this.introVictimRig, 'wounded_sit', t);
@@ -1266,47 +1277,77 @@ export class Sector51Engine {
       animateCharacterRig(stairZ.rig, 'zombie_shamble', t, 0.5);
     }
 
-    // 3D Third-Person Cinematic Camera Choreography per Story Beat
+    // 3D Third-Person Cinematic Camera Choreography with dynamic orbital/dolly motion
     if (this.introStage === 'waking_memory') {
-      this.introPlayerRig.root.position.set(-12.6, 0.35, 9.6);
-      this.introPlayerRig.root.rotation.y = Math.PI * 0.5;
+      // Body rests cleanly ON TOP of the mattress & blanket (y = 0.72 > 0.58)
+      this.introPlayerRig.root.position.set(-12.8, 0.72, 9.75);
+      this.introPlayerRig.root.rotation.y = 0;
       animateCharacterRig(this.introPlayerRig, 'lying', t);
-      _v1.set(-9.5, 2.3, 11.4);
-      _v2.set(-12.6, 0.7, 9.6);
+      const orbit = st * 0.22;
+      _v1.set(
+        -10.4 + Math.sin(orbit) * 1.1,
+        2.15 + Math.cos(orbit * 0.8) * 0.25,
+        11.2 - Math.min(2.6, st * 0.32),
+      );
+      _v2.set(-12.8, 0.78, 9.5);
     } else if (this.introStage === 'gunshot_alert') {
       this.introPlayerRig.root.position.set(-10.2, 0, 7.6);
       this.introPlayerRig.root.rotation.y = Math.PI * 0.5;
       animateCharacterRig(this.introPlayerRig, 'idle', t);
-      _v1.set(-13.0, 2.1, 8.8);
-      _v2.set(-7.5, 1.4, 6.8);
+      _v1.set(
+        -13.2 + Math.sin(st * 0.6) * 0.55,
+        1.95 + Math.sin(st * 1.4) * 0.08,
+        8.6 - Math.min(1.2, st * 0.25),
+      );
+      _v2.set(-7.5, 1.45, 6.6);
     } else if (this.introStage === 'corridor_attack') {
       this.introPlayerRig.root.position.set(-7.6, 0, 6.4);
       this.introPlayerRig.root.rotation.y = -Math.PI * 0.55;
       animateCharacterRig(this.introPlayerRig, 'idle', t);
-      _v1.set(-9.6, 1.95, 7.0);
-      _v2.set(-2.0, 1.1, 4.8);
+      const pushIn = Math.min(2.0, st * 0.45);
+      _v1.set(
+        -9.5 + pushIn,
+        1.9 + Math.sin(t * 2.5) * 0.04,
+        7.1 - pushIn * 0.3,
+      );
+      _v2.set(-2.0, 1.05, 4.8);
     } else if (this.introStage === 'search_under_bed') {
-      this.introPlayerRig.root.position.set(-11.2, 0, 9.2);
+      this.introPlayerRig.root.position.set(-11.2, 0, 9.4);
       this.introPlayerRig.root.rotation.y = Math.PI;
       animateCharacterRig(this.introPlayerRig, 'wounded_sit', t);
-      _v1.set(-9.2, 1.5, 7.8);
-      _v2.set(-12.2, 0.4, 9.6);
+      _v1.set(
+        -9.4 - Math.sin(st * 0.45) * 0.75,
+        1.25 + Math.cos(st * 0.45) * 0.2,
+        7.9 + Math.sin(st * 0.35) * 0.5,
+      );
+      _v2.set(-12.4, 0.38, 9.6);
     } else if (this.introStage === 'karim_room_shock') {
       this.introPlayerRig.root.position.set(-5.0, 0, -6.5);
       this.introPlayerRig.root.rotation.y = Math.PI * 0.5;
       animateCharacterRig(this.introPlayerRig, 'idle', t);
-      _v1.set(-3.2, 1.9, -5.2);
-      _v2.set(-10.5, 1.3, -7.5);
+      const dolly = Math.min(1.4, st * 0.32);
+      _v1.set(
+        -3.2 - dolly,
+        1.82 + Math.sin(t * 3.1) * 0.04,
+        -5.3 - Math.sin(st * 0.5) * 0.4,
+      );
+      _v2.set(-10.5, 1.32, -7.5);
     } else {
-      // staircase_zombie — third-person over-the-shoulder aimed up the stairs!
-      this.introPlayerRig.root.position.set(11.8, 0.35, 8.2);
+      // staircase_zombie — third-person over-the-shoulder standing ON TOP of the stairs!
+      const playerStairY = resolveFloorHeight(11.8, 7.6, 0, this.world.ramps).y;
+      this.introPlayerRig.root.position.set(11.8, playerStairY, 7.6);
       this.introPlayerRig.root.rotation.y = Math.PI;
-      animateCharacterRig(this.introPlayerRig, 'walk', t * 0.4);
-      _v1.set(12.6, 2.25, 10.6);
-      _v2.set(11.8, 1.7, 4.5);
+      animateCharacterRig(this.introPlayerRig, 'walk', t * 0.45);
+      _v1.set(
+        12.55 + Math.sin(st * 0.5) * 0.35,
+        playerStairY + 1.85,
+        10.0 - Math.min(0.8, st * 0.25),
+      );
+      const szPos = stairZ ? stairZ.rig.root.position : _v3.set(11.8, 1.6, 3.5);
+      _v2.set(szPos.x, szPos.y + 1.35, szPos.z);
     }
 
-    this.camera.position.lerp(_v1, 1 - Math.exp(-4.5 * dt));
+    this.camera.position.lerp(_v1, 1 - Math.exp(-4.8 * dt));
     _v3.copy(_v2);
     this.camera.lookAt(_v3);
   }
@@ -1575,8 +1616,16 @@ export class Sector51Engine {
             z.floorIndex,
             this.world.colliders,
           );
-          z.rig.root.position.x = THREE.MathUtils.clamp(res.x, -15.2, 15.2);
-          z.rig.root.position.z = THREE.MathUtils.clamp(res.z, -13.2, 13.2);
+          const nx = THREE.MathUtils.clamp(res.x, -15.2, 15.2);
+          const nz = THREE.MathUtils.clamp(res.z, -13.2, 13.2);
+          const surf = resolveFloorHeight(
+            nx,
+            nz,
+            z.rig.root.position.y,
+            this.world.ramps,
+          );
+          z.rig.root.position.set(nx, surf.y, nz);
+          z.floorIndex = surf.floorIndex;
           animateCharacterRig(z.rig, 'zombie_shamble', this.elapsed, z.phaseOffset);
         } else {
           z.state = 'attack';
@@ -1589,6 +1638,13 @@ export class Sector51Engine {
           }
         }
       } else {
+        const surf = resolveFloorHeight(
+          z.rig.root.position.x,
+          z.rig.root.position.z,
+          z.rig.root.position.y,
+          this.world.ramps,
+        );
+        z.rig.root.position.y = surf.y;
         animateCharacterRig(z.rig, 'idle', this.elapsed, z.phaseOffset);
       }
     }

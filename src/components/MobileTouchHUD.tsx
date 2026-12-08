@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
 import {
-  Crosshair,
   Pause,
   Volume2,
   VolumeX,
@@ -37,6 +36,13 @@ interface MobileTouchHUDProps {
   onToggleCrouch: () => void;
 }
 
+const CHAMFER_PANEL =
+  'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)';
+const OCTAGON_CLIP =
+  'polygon(28% 0, 72% 0, 100% 28%, 100% 72%, 72% 100%, 28% 100%, 0 72%, 0 28%)';
+const HEX_CLIP =
+  'polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%)';
+
 export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
   hud,
   muted,
@@ -58,17 +64,22 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
   onToggleCrouch,
 }) => {
   const [stickOffset, setStickOffset] = useState({ x: 0, y: 0 });
+  const [isSprintingStick, setIsSprintingStick] = useState(false);
   const stickPointerId = useRef<number | null>(null);
   const stickCenter = useRef({ x: 0, y: 0 });
 
   const lookPointerId = useRef<number | null>(null);
   const lastLook = useRef({ x: 0, y: 0 });
 
+  // Allows dragging thumb on Fire button to track moving zombies while shooting!
+  const firePointerId = useRef<number | null>(null);
+  const lastFirePos = useRef({ x: 0, y: 0 });
+
   const activeSpec = WEAPON_SPECS[hud.activeWeapon];
   const activeInv = hud.weapons[hud.activeWeapon];
   const armorSpec = ARMOR_SPECS[hud.armorTier];
 
-  // Virtual Joystick Handlers
+  // Left Virtual Joystick Handlers (Physical Left for Lenovo Tab M10)
   const handleStickDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -90,11 +101,12 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
     if (stickPointerId.current !== e.pointerId) return;
     stickPointerId.current = null;
     setStickOffset({ x: 0, y: 0 });
+    setIsSprintingStick(false);
     onTouchMove(0, 0, false);
   };
 
   const updateStick = (cx: number, cy: number) => {
-    const maxR = 44;
+    const maxR = 48;
     let dx = cx - stickCenter.current.x;
     let dy = cy - stickCenter.current.y;
     const dist = Math.hypot(dx, dy);
@@ -104,12 +116,13 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
     }
     setStickOffset({ x: dx, y: dy });
     const normX = dx / maxR;
-    const normY = -dy / maxR; // Forward is positive
-    const sprint = normY > 0.78;
+    const normY = -dy / maxR;
+    const sprint = normY > 0.76;
+    setIsSprintingStick(sprint);
     onTouchMove(normX, normY, sprint);
   };
 
-  // Right Touch Look Zone Handlers
+  // Physical RIGHT Half Camera Look Surface Handlers
   const handleLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
     lookPointerId.current = e.pointerId;
     lastLook.current = { x: e.clientX, y: e.clientY };
@@ -130,6 +143,30 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
     }
   };
 
+  // Fire Button with Drag-to-Aim Support
+  const handleFireDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    firePointerId.current = e.pointerId;
+    lastFirePos.current = { x: e.clientX, y: e.clientY };
+    onSetFiring(true);
+  };
+
+  const handleFireMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (firePointerId.current !== e.pointerId) return;
+    const dx = e.clientX - lastFirePos.current.x;
+    const dy = e.clientY - lastFirePos.current.y;
+    lastFirePos.current = { x: e.clientX, y: e.clientY };
+    onLookDelta(dx, dy);
+  };
+
+  const handleFireUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (firePointerId.current === e.pointerId) {
+      firePointerId.current = null;
+    }
+    onSetFiring(false);
+  };
+
   return (
     <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
       {/* Damage Red Edge Vignette */}
@@ -140,36 +177,195 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
         />
       )}
 
-      {/* Touch Look Pad (Right half background when touch controls visible) */}
+      {/* PHYSICAL TOUCH LAYER (dir="ltr" locks Left=Move, Right=Camera Look + Combat for Lenovo Tab M10 3rd Gen!) */}
       {showTouchControls && (
-        <div
-          onPointerDown={handleLookDown}
-          onPointerMove={handleLookMove}
-          onPointerUp={handleLookUp}
-          onPointerCancel={handleLookUp}
-          className="pointer-events-auto absolute inset-y-0 left-0 w-1/2"
-          style={{ touchAction: 'none' }}
-        />
+        <div dir="ltr" className="pointer-events-none absolute inset-0">
+          {/* RIGHT HALF OF SCREEN: Full Touch-Drag Camera Look Zone */}
+          <div
+            onPointerDown={handleLookDown}
+            onPointerMove={handleLookMove}
+            onPointerUp={handleLookUp}
+            onPointerCancel={handleLookUp}
+            className="pointer-events-auto absolute inset-y-0 right-0 w-1/2"
+            style={{ touchAction: 'none' }}
+          />
+
+          {/* PHYSICAL LEFT: Ergonomic Tablet Movement Joystick */}
+          <div
+            onPointerDown={handleStickDown}
+            onPointerMove={handleStickMove}
+            onPointerUp={handleStickUp}
+            onPointerCancel={handleStickUp}
+            className="pointer-events-auto fixed bottom-6 left-6 z-20 flex h-36 w-36 items-center justify-center rounded-full border-2 border-zinc-500/45 bg-zinc-950/60 shadow-2xl md:bottom-8 md:left-8"
+            style={{ touchAction: 'none' }}
+          >
+            {/* Outer tactical direction ticks */}
+            <div className="pointer-events-none absolute inset-2 rounded-full border border-dashed border-zinc-600/50" />
+            <div
+              className={`pointer-events-none absolute top-2 px-2 py-0.5 text-[10px] font-black tracking-wide ${
+                isSprintingStick ? 'text-amber-300' : 'text-zinc-400'
+              }`}
+            >
+              ركض
+            </div>
+            <div
+              className="pointer-events-none flex h-14 w-14 items-center justify-center border-2 border-amber-400 bg-gradient-to-br from-zinc-700 to-zinc-900 shadow-lg"
+              style={{
+                clipPath: OCTAGON_CLIP,
+                transform: `translate(${stickOffset.x}px, ${stickOffset.y}px)`,
+              }}
+            >
+              <div className="h-3 w-3 rotate-45 bg-amber-400" />
+            </div>
+          </div>
+
+          {/* PHYSICAL RIGHT: Lenovo Tab M10 Curved CODM Combat Cluster */}
+          <div className="pointer-events-auto fixed bottom-6 right-5 z-20 flex items-end gap-3.5 md:bottom-8 md:right-8">
+            {/* Inner Tactical Arc: Posture + Bio-Scan + Frag Grenade + Reload */}
+            <div className="flex flex-col items-end gap-3">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onToggleCrouch}
+                  style={{ clipPath: OCTAGON_CLIP }}
+                  className={`flex h-12 w-12 items-center justify-center border transition-transform active:scale-90 ${
+                    hud.isCrouching
+                      ? 'border-amber-400 bg-amber-500/35 text-amber-200'
+                      : 'border-zinc-500/70 bg-zinc-900/90 text-zinc-200'
+                  }`}
+                  aria-label="انحناء"
+                >
+                  <ChevronDown className="h-5 w-5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onJump}
+                  style={{ clipPath: OCTAGON_CLIP }}
+                  className="flex h-12 w-12 items-center justify-center border border-zinc-500/70 bg-zinc-900/90 text-zinc-200 transition-transform active:scale-90"
+                  aria-label="قفز"
+                >
+                  <ArrowUp className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onSetScanning(true);
+                  }}
+                  onPointerUp={() => onSetScanning(false)}
+                  onPointerCancel={() => onSetScanning(false)}
+                  style={{ clipPath: OCTAGON_CLIP }}
+                  className={`flex h-13 w-13 items-center justify-center border transition-transform active:scale-90 ${
+                    hud.isScanning
+                      ? 'border-sky-300 bg-sky-500/40 text-sky-100'
+                      : 'border-sky-500/70 bg-zinc-900/90 text-sky-300'
+                  }`}
+                  aria-label="فحص الزومبي"
+                >
+                  <ScanSearch className="h-5 w-5" />
+                </button>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={onThrowGrenade}
+                    disabled={hud.grenades <= 0}
+                    style={{ clipPath: OCTAGON_CLIP }}
+                    className="flex h-13 w-13 items-center justify-center border border-red-500/80 bg-zinc-900/90 text-red-300 transition-transform disabled:opacity-40 active:scale-90"
+                    aria-label="قنبلة متفرقة"
+                  >
+                    <Bomb className="h-5 w-5" />
+                  </button>
+                  <span className="font-mono-num pointer-events-none absolute -top-1.5 -right-1.5 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white shadow">
+                    {hud.grenades}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onReload}
+                  style={{ clipPath: OCTAGON_CLIP }}
+                  className="flex h-13 w-13 items-center justify-center border border-zinc-500/80 bg-zinc-900/90 text-zinc-100 transition-transform active:scale-90"
+                  aria-label="تعبئة"
+                >
+                  <RotateCw className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Primary Thumb Column: Chamfered ADS Scope + Hexagonal Fire Button */}
+            <div className="flex flex-col items-center gap-3.5">
+              <button
+                type="button"
+                onClick={onToggleAds}
+                style={{ clipPath: OCTAGON_CLIP }}
+                className={`flex h-15 w-15 items-center justify-center border-2 shadow-lg transition-transform active:scale-90 ${
+                  hud.isAds
+                    ? 'border-amber-300 bg-amber-500 text-zinc-950'
+                    : 'border-zinc-400/80 bg-zinc-900/90 text-zinc-100'
+                }`}
+                aria-label="تصويب دقيق"
+              >
+                {/* Bespoke Tactical Scope SVG */}
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="7" stroke="currentColor" strokeWidth="2" />
+                  <path
+                    d="M12 2V6M12 18V22M2 12H6M18 12H22"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                onPointerDown={handleFireDown}
+                onPointerMove={handleFireMove}
+                onPointerUp={handleFireUp}
+                onPointerCancel={handleFireUp}
+                style={{ clipPath: HEX_CLIP, touchAction: 'none' }}
+                className="flex h-22 w-22 flex-col items-center justify-center bg-gradient-to-b from-amber-400 via-amber-500 to-orange-600 text-zinc-950 shadow-2xl transition-transform active:scale-95"
+                aria-label="إطلاق النار"
+              >
+                {/* Bespoke Dual-Chevron Bullet Fire SVG */}
+                <svg width="30" height="30" viewBox="0 0 28 28" fill="none">
+                  <circle cx="14" cy="14" r="9" stroke="currentColor" strokeWidth="2.2" />
+                  <path
+                    d="M14 2V8M14 20V26M2 14H8M20 14H26"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="14" cy="14" r="2.5" fill="currentColor" />
+                </svg>
+                <span className="mt-0.5 text-[11px] font-black">إطلاق</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* TOP BAR CLUSTER: Minimap + Mission (Right in RTL) & Controls + Health/Armor (Left in RTL) */}
       <div className="relative z-10 flex items-start justify-between p-3 sm:p-4">
-        {/* Right side in RTL: Compact Radar Minimap & Objective */}
         <div className="flex items-start gap-3">
-          {/* CODM-style Tactical Square Radar */}
-          <div className="relative h-24 w-24 overflow-hidden rounded-xl border border-zinc-700/90 bg-zinc-950/88 shadow-lg sm:h-28 sm:w-28">
-            {/* Radar Cross Grid */}
+          {/* CODM-style Tactical Chamfered Radar */}
+          <div
+            className="relative h-24 w-24 overflow-hidden border border-zinc-600/80 bg-zinc-950/90 shadow-lg sm:h-28 sm:w-28"
+            style={{ clipPath: CHAMFER_PANEL }}
+          >
             <div className="absolute inset-0 border border-zinc-800/70" />
             <div className="absolute top-1/2 left-0 right-0 h-px bg-zinc-800/80" />
             <div className="absolute left-1/2 top-0 bottom-0 w-px bg-zinc-800/80" />
-
-            {/* Player Center Triangle */}
             <div
               className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-sky-400"
               aria-hidden="true"
             />
-
-            {/* Blips rotated relative to player yaw */}
             {hud.radarBlips.slice(0, 16).map((b, idx) => {
               const cos = Math.cos(hud.playerYaw);
               const sin = Math.sin(hud.playerYaw);
@@ -195,15 +391,16 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
                 />
               );
             })}
-
-            <div className="font-mono-num absolute bottom-1 right-1.5 rounded bg-zinc-900/90 px-1 text-[10px] font-bold text-amber-400">
+            <div className="font-mono-num absolute bottom-1 right-2 bg-zinc-900/95 px-1.5 text-[10px] font-bold text-amber-400">
               ط{hud.currentFloor}
             </div>
           </div>
 
-          {/* Objective Text (Zero-pill clean card) */}
-          <div className="hidden max-w-xs rounded-xl border border-zinc-800 bg-zinc-950/88 px-3.5 py-2.5 sm:block">
-            <p className="text-xs font-extrabold text-amber-400">
+          <div
+            className="hidden max-w-xs border border-zinc-700/80 bg-zinc-950/90 px-4 py-2.5 sm:block"
+            style={{ clipPath: CHAMFER_PANEL }}
+          >
+            <p className="text-xs font-black text-amber-400">
               {hud.objectiveTitle}
             </p>
             <p className="mt-0.5 text-[11px] leading-snug text-zinc-300">
@@ -223,22 +420,23 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
             <button
               type="button"
               onClick={onToggleTouchControls}
-              title="إظهار/إخفاء أزرار الهاتف"
-              className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+              style={{ clipPath: CHAMFER_PANEL }}
+              className={`flex h-9 items-center gap-1.5 border px-3 text-xs font-bold transition-colors ${
                 showTouchControls
-                  ? 'border-amber-500/70 bg-amber-500/20 text-amber-300'
-                  : 'border-zinc-700 bg-zinc-950/88 text-zinc-300'
+                  ? 'border-amber-500/80 bg-amber-500/20 text-amber-300'
+                  : 'border-zinc-700 bg-zinc-950/90 text-zinc-300'
               }`}
             >
               <Smartphone className="h-4 w-4" />
-              <span className="hidden sm:inline">أزرار الهاتف</span>
+              <span className="hidden sm:inline">تحكم التابلت</span>
             </button>
 
             <button
               type="button"
               onClick={onToggleMute}
+              style={{ clipPath: CHAMFER_PANEL }}
               aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-950/88 text-zinc-200 hover:text-amber-400"
+              className="flex h-9 w-9 items-center justify-center border border-zinc-700 bg-zinc-950/90 text-zinc-200 hover:text-amber-400"
             >
               {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
@@ -246,16 +444,18 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
             <button
               type="button"
               onClick={onPause}
+              style={{ clipPath: CHAMFER_PANEL }}
               aria-label="إيقاف مؤقت"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-950/88 text-zinc-200 hover:text-amber-400"
+              className="flex h-9 w-9 items-center justify-center border border-zinc-700 bg-zinc-950/90 text-zinc-200 hover:text-amber-400"
             >
               <Pause className="h-4 w-4" />
             </button>
           </div>
 
-          {/* Health & Armor Bars */}
-          <div className="w-48 rounded-xl border border-zinc-800 bg-zinc-950/88 p-2.5 sm:w-56">
-            {/* Armor Tier */}
+          <div
+            className="w-52 border border-zinc-700/80 bg-zinc-950/90 p-3 sm:w-60"
+            style={{ clipPath: CHAMFER_PANEL }}
+          >
             <div className="mb-1.5 flex items-center justify-between text-[11px]">
               <span className="flex items-center gap-1 font-bold" style={{ color: armorSpec.colorHex }}>
                 <Shield className="h-3.5 w-3.5" />
@@ -265,7 +465,7 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
                 {hud.armor}/{hud.maxArmor}
               </span>
             </div>
-            <div className="mb-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+            <div className="mb-2 h-1.5 w-full overflow-hidden bg-zinc-800">
               <div
                 className="h-full transition-all duration-150"
                 style={{
@@ -275,7 +475,6 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
               />
             </div>
 
-            {/* Health */}
             <div className="mb-1 flex items-center justify-between text-[11px]">
               <span className="font-bold text-zinc-300">الصحة</span>
               <span
@@ -286,7 +485,7 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
                 {hud.health}/{hud.maxHealth}
               </span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+            <div className="h-2 w-full overflow-hidden bg-zinc-800">
               <div
                 className={`h-full transition-all duration-150 ${
                   hud.health <= 30 ? 'bg-red-500' : 'bg-emerald-500'
@@ -302,15 +501,16 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
       {hud.radioBanner && (
         <div className="mx-auto mt-1 max-w-lg px-4">
           <div
-            className={`rounded-xl border px-4 py-2.5 text-center shadow-lg ${
+            style={{ clipPath: CHAMFER_PANEL }}
+            className={`border px-5 py-2.5 text-center shadow-lg ${
               hud.radioBanner.tone === 'alert'
-                ? 'border-red-500/60 bg-zinc-950/92 text-red-200'
+                ? 'border-red-500/70 bg-zinc-950/92 text-red-200'
                 : hud.radioBanner.tone === 'ally'
-                  ? 'border-emerald-500/60 bg-zinc-950/92 text-emerald-200'
-                  : 'border-amber-500/60 bg-zinc-950/92 text-amber-100'
+                  ? 'border-emerald-500/70 bg-zinc-950/92 text-emerald-200'
+                  : 'border-amber-500/70 bg-zinc-950/92 text-amber-100'
             }`}
           >
-            <p className="text-xs font-extrabold">{hud.radioBanner.speaker}</p>
+            <p className="text-xs font-black">{hud.radioBanner.speaker}</p>
             <p className="mt-0.5 text-xs leading-snug">{hud.radioBanner.text}</p>
           </div>
         </div>
@@ -319,7 +519,6 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
       {/* CENTER RETICLE + HITMARKER + BIO-SCANNER + INTERACT PROMPT */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div className="relative flex items-center justify-center">
-          {/* Dynamic Reticle */}
           <div
             className={`relative transition-transform duration-100 ${
               hud.isAds ? 'scale-75' : 'scale-100'
@@ -332,7 +531,6 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
             <div className="absolute top-1/2 -right-3.5 h-0.5 w-2 -translate-y-1/2 bg-white/85" />
           </div>
 
-          {/* Hitmarker X */}
           {hud.hitMarker !== 'none' && (
             <div
               className={`absolute h-7 w-7 rotate-45 ${
@@ -350,15 +548,17 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
             </div>
           )}
 
-          {/* Bio-Scanner Progress */}
           {hud.isScanning && (
-            <div className="absolute top-10 w-44 rounded-lg border border-sky-500/70 bg-zinc-950/90 px-3 py-1.5 text-center">
+            <div
+              className="absolute top-10 w-48 border border-sky-500/80 bg-zinc-950/92 px-3 py-1.5 text-center"
+              style={{ clipPath: CHAMFER_PANEL }}
+            >
               <p className="text-[11px] font-bold text-sky-300">
                 {hud.scanTargetName
                   ? `جاري فحص: ${hud.scanTargetName}`
                   : 'وجّه المؤشر نحو زومبي للفحص'}
               </p>
-              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div className="mt-1 h-1.5 w-full overflow-hidden bg-zinc-800">
                 <div
                   className="h-full bg-sky-400"
                   style={{ width: `${Math.round(hud.scanProgress * 100)}%` }}
@@ -367,11 +567,10 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
             </div>
           )}
 
-          {/* Reload Bar */}
           {hud.isReloading && (
-            <div className="absolute -top-12 w-32 rounded bg-zinc-950/90 px-2.5 py-1 text-center">
+            <div className="absolute -top-12 w-32 bg-zinc-950/90 px-2.5 py-1 text-center">
               <p className="text-[10px] font-bold text-amber-400">جاري التلقيم...</p>
-              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div className="mt-1 h-1 w-full overflow-hidden bg-zinc-800">
                 <div
                   className="h-full bg-amber-400"
                   style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }}
@@ -382,149 +581,26 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
         </div>
       </div>
 
-      {/* Contextual Interact Prompt Button */}
+      {/* Contextual Interact Prompt */}
       {hud.interactPrompt && (
-        <div className="pointer-events-auto absolute bottom-28 left-1/2 z-20 -translate-x-1/2">
+        <div className="pointer-events-auto absolute bottom-24 left-1/2 z-20 -translate-x-1/2">
           <button
             type="button"
             onClick={onInteract}
-            className="flex items-center gap-2 rounded-xl border border-amber-400 bg-zinc-950/95 px-5 py-2.5 text-sm font-extrabold text-amber-300 shadow-xl transition-transform active:scale-95"
+            style={{ clipPath: CHAMFER_PANEL }}
+            className="flex items-center gap-2 border border-amber-400 bg-zinc-950/95 px-6 py-2.5 text-sm font-black text-amber-300 shadow-xl transition-transform active:scale-95"
           >
             <Hand className="h-4 w-4 text-amber-400" />
             <span>{hud.interactPrompt}</span>
-            <span className="font-mono-num hidden rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300 sm:inline">
-              E
-            </span>
           </button>
         </div>
       )}
 
-      {/* MOBILE CODM LEFT & RIGHT TOUCH CONTROLS */}
-      {showTouchControls && (
-        <>
-          {/* Right-side in RTL: Virtual Movement Joystick (on physical Left side of screen for standard dual-thumb CODM!) */}
-          <div
-            onPointerDown={handleStickDown}
-            onPointerMove={handleStickMove}
-            onPointerUp={handleStickUp}
-            onPointerCancel={handleStickUp}
-            className="pointer-events-auto fixed bottom-7 left-6 z-20 flex h-32 w-32 items-center justify-center rounded-full border-2 border-zinc-500/50 bg-zinc-950/55"
-            style={{ touchAction: 'none' }}
-          >
-            <div className="pointer-events-none absolute top-2 text-[9px] font-bold text-amber-400/80">
-              ركض
-            </div>
-            <div
-              className="pointer-events-none h-13 w-13 rounded-full border-2 border-amber-400/90 bg-zinc-800/90 shadow-lg"
-              style={{
-                transform: `translate(${stickOffset.x}px, ${stickOffset.y}px)`,
-              }}
-            />
-          </div>
-
-          {/* Right-Thumb Ergonomic CODM Action Cluster (Fixed physical Right side of screen) */}
-          <div className="pointer-events-auto fixed bottom-6 right-5 z-20 flex items-end gap-3">
-            {/* Inner Arc: Crouch, Jump, Bio-Scan, Grenade, Reload */}
-            <div className="flex flex-col items-end gap-2.5">
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={onToggleCrouch}
-                  className={`flex h-11 w-11 items-center justify-center rounded-full border text-xs font-bold active:scale-90 ${
-                    hud.isCrouching
-                      ? 'border-amber-400 bg-amber-500/30 text-amber-200'
-                      : 'border-zinc-600 bg-zinc-950/80 text-zinc-200'
-                  }`}
-                  aria-label="انحناء"
-                >
-                  <ChevronDown className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onJump}
-                  className="flex h-11 w-11 items-center justify-center rounded-full border border-zinc-600 bg-zinc-950/80 text-zinc-200 active:scale-90"
-                  aria-label="قفز"
-                >
-                  <ArrowUp className="h-5 w-5" />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onPointerDown={() => onSetScanning(true)}
-                  onPointerUp={() => onSetScanning(false)}
-                  onPointerCancel={() => onSetScanning(false)}
-                  className="flex h-12 w-12 items-center justify-center rounded-full border border-sky-500/70 bg-zinc-950/85 text-sky-300 active:scale-90"
-                  aria-label="فحص الزومبي"
-                >
-                  <ScanSearch className="h-5 w-5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onThrowGrenade}
-                  disabled={hud.grenades <= 0}
-                  className="relative flex h-12 w-12 items-center justify-center rounded-full border border-red-500/70 bg-zinc-950/85 text-red-300 disabled:opacity-40 active:scale-90"
-                  aria-label="قنبلة متفرقة"
-                >
-                  <Bomb className="h-5 w-5" />
-                  <span className="font-mono-num absolute -top-1 -right-1 rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">
-                    {hud.grenades}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onReload}
-                  className="flex h-12 w-12 items-center justify-center rounded-full border border-zinc-600 bg-zinc-950/85 text-zinc-200 active:scale-90"
-                  aria-label="تعبئة"
-                >
-                  <RotateCw className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Primary Thumb Column: ADS Scope + Large CODM Fire Button */}
-            <div className="flex flex-col items-center gap-3">
-              <button
-                type="button"
-                onClick={onToggleAds}
-                className={`flex h-14 w-14 items-center justify-center rounded-full border-2 transition-transform active:scale-90 ${
-                  hud.isAds
-                    ? 'border-amber-400 bg-amber-500 text-zinc-950'
-                    : 'border-zinc-500 bg-zinc-950/85 text-zinc-100'
-                }`}
-                aria-label="تصويب دقيق"
-              >
-                <Crosshair className="h-6 w-6" />
-              </button>
-
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onSetFiring(true);
-                }}
-                onPointerUp={(e) => {
-                  e.stopPropagation();
-                  onSetFiring(false);
-                }}
-                onPointerCancel={() => onSetFiring(false)}
-                className="flex h-20 w-20 flex-col items-center justify-center rounded-full border-2 border-amber-400 bg-amber-500/90 text-zinc-950 shadow-2xl active:scale-95"
-                style={{ touchAction: 'none' }}
-              >
-                <Crosshair className="h-7 w-7 stroke-[2.5]" />
-                <span className="text-[11px] font-black">إطلاق</span>
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* BOTTOM-CENTER: CODM WEAPON BAR & AMMO READOUT */}
-      <div className="pointer-events-auto fixed bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/90 px-3 py-1.5 shadow-xl">
-        {/* Ammo Counter */}
+      {/* BOTTOM-CENTER: CODM CHAMFERED WEAPON BAR */}
+      <div
+        className="pointer-events-auto fixed bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 border border-zinc-700/80 bg-zinc-950/92 px-3.5 py-1.5 shadow-xl"
+        style={{ clipPath: CHAMFER_PANEL }}
+      >
         <div className="border-l border-zinc-800 pl-3 text-left">
           <div className="flex items-baseline gap-1">
             <span className="font-mono-num text-xl font-bold text-amber-400">
@@ -541,7 +617,6 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
           </p>
         </div>
 
-        {/* 3 Weapon Switch Slots */}
         {(['pistol', 'smg', 'ak47'] as WeaponId[]).map((id, index) => {
           const unlocked = hud.weapons[id].unlocked;
           const active = hud.activeWeapon === id;
@@ -551,7 +626,8 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
               type="button"
               disabled={!unlocked}
               onClick={() => onSwitchWeapon(id)}
-              className={`flex h-10 min-w-14 flex-col items-center justify-center rounded-lg border px-2 text-[11px] font-bold transition-colors ${
+              style={{ clipPath: CHAMFER_PANEL }}
+              className={`flex h-10 min-w-14 flex-col items-center justify-center border px-2.5 text-[11px] font-bold transition-colors ${
                 active
                   ? 'border-amber-400 bg-amber-500/20 text-amber-300'
                   : unlocked
@@ -567,12 +643,12 @@ export const MobileTouchHUD: React.FC<MobileTouchHUDProps> = ({
           );
         })}
 
-        {/* Medkit Quick Use */}
         <button
           type="button"
           onClick={onUseMedkit}
           disabled={hud.medkits <= 0 || hud.health >= hud.maxHealth}
-          className="flex h-10 items-center gap-1 rounded-lg border border-emerald-600/60 bg-emerald-950/60 px-2.5 text-xs font-bold text-emerald-300 disabled:opacity-40"
+          style={{ clipPath: CHAMFER_PANEL }}
+          className="flex h-10 items-center gap-1 border border-emerald-600/70 bg-emerald-950/70 px-3 text-xs font-bold text-emerald-300 disabled:opacity-40"
           title="استخدام إسعافات أولية (H)"
         >
           <HeartPulse className="h-4 w-4" />
