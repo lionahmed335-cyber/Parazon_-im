@@ -1,0 +1,8 @@
+{
+  "appId": "com.sector51.survivor",
+  "appName": "Sector 51",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true
+  }
+}

@@ -28,7 +28,7 @@ export interface ArticulatedRig {
   rightKnee: THREE.Group;
   headHitMesh: THREE.Mesh;
   bodyHitMesh: THREE.Mesh;
-  jawMesh?: THREE.Mesh;
+  jawMesh?: THREE.Object3D;
 }
 
 function createLatheLimb(
@@ -36,13 +36,15 @@ function createLatheLimb(
   midR: number,
   botR: number,
   length: number,
-  segments = 14,
+  segments = 16,
 ): THREE.LatheGeometry {
   const pts = [
     new THREE.Vector2(0.001, 0),
-    new THREE.Vector2(topR, -length * 0.08),
-    new THREE.Vector2(midR, -length * 0.45),
-    new THREE.Vector2(botR, -length * 0.92),
+    new THREE.Vector2(topR * 0.96, -length * 0.04),
+    new THREE.Vector2(topR * 1.04, -length * 0.22),
+    new THREE.Vector2(midR, -length * 0.52),
+    new THREE.Vector2(botR * 1.04, -length * 0.85),
+    new THREE.Vector2(botR * 0.9, -length * 0.97),
     new THREE.Vector2(0.001, -length),
   ];
   return new THREE.LatheGeometry(pts, segments);
@@ -56,37 +58,73 @@ function createContouredTorsoGeo(
 ): THREE.LatheGeometry {
   const pts = [
     new THREE.Vector2(0.001, 0),
-    new THREE.Vector2(waistR * 1.05, height * 0.05),
-    new THREE.Vector2(waistR * 0.92, height * 0.28),
-    new THREE.Vector2(chestR, height * 0.7),
-    new THREE.Vector2(shoulderR, height * 0.92),
-    new THREE.Vector2(0.075, height),
+    new THREE.Vector2(waistR * 1.06, height * 0.06),
+    new THREE.Vector2(waistR * 0.94, height * 0.3),
+    new THREE.Vector2(chestR * 1.04, height * 0.68),
+    new THREE.Vector2(shoulderR, height * 0.88),
+    new THREE.Vector2(0.072, height),
   ];
-  const geo = new THREE.LatheGeometry(pts, 18);
-  geo.scale(1.18, 1.0, 0.74);
+  const geo = new THREE.LatheGeometry(pts, 20);
+  geo.scale(1.22, 1.0, 0.76);
   return geo;
 }
 
 function createArmorPlateGeo(w: number, h: number, d: number): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   const hw = w * 0.5;
-  shape.moveTo(-hw * 0.72, h * 0.5);
-  shape.lineTo(hw * 0.72, h * 0.5);
-  shape.lineTo(hw, h * 0.22);
-  shape.lineTo(hw * 0.88, -h * 0.48);
-  shape.lineTo(-hw * 0.88, -h * 0.48);
-  shape.lineTo(-hw, h * 0.22);
+  shape.moveTo(-hw * 0.68, h * 0.5);
+  shape.lineTo(hw * 0.68, h * 0.5);
+  shape.lineTo(hw, h * 0.2);
+  shape.lineTo(hw * 0.9, -h * 0.48);
+  shape.lineTo(-hw * 0.9, -h * 0.48);
+  shape.lineTo(-hw, h * 0.2);
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: d,
     bevelEnabled: true,
     bevelThickness: 0.018,
-    bevelSize: 0.016,
+    bevelSize: 0.015,
     bevelSegments: 3,
   });
   geo.center();
   return geo;
+}
+
+function createSculptedHand(
+  skinMat: THREE.Material,
+  isZombie: boolean,
+  side: -1 | 1,
+): THREE.Group {
+  const handGroup = new THREE.Group();
+
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.068, 0.024), skinMat);
+  palm.position.set(0, -0.032, 0.004);
+  palm.castShadow = true;
+  handGroup.add(palm);
+
+  // Thumb
+  const thumb = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0075, 0.009, 0.036, 8),
+    skinMat,
+  );
+  thumb.position.set(-side * 0.024, -0.028, 0.018);
+  thumb.rotation.set(0.4, 0, -side * 0.45);
+  handGroup.add(thumb);
+
+  // 4 Articulated-silhouette fingers (clawed forward on zombies!)
+  for (let f = 0; f < 4; f++) {
+    const finger = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0055, 0.007, isZombie ? 0.056 : 0.044, 7),
+      skinMat,
+    );
+    const fx = (f - 1.5) * 0.011;
+    finger.position.set(fx, -0.082, isZombie ? 0.016 : 0.008);
+    finger.rotation.x = isZombie ? -0.45 : -0.18;
+    handGroup.add(finger);
+  }
+
+  return handGroup;
 }
 
 export function createArticulatedCharacter(
@@ -100,7 +138,18 @@ export function createArticulatedCharacter(
     role === 'zombie_mutant' ||
     role === 'karim_zombie';
   const isMutant = role === 'zombie_mutant';
-  const scaleFactor = isMutant ? 1.18 : role === 'commander_tariq' ? 1.06 : 1.0;
+  const isTactical =
+    role === 'zombie_security' ||
+    role === 'commander_tariq' ||
+    role === 'karim_cured';
+  const isLabPersonnel =
+    role === 'player_cutscene' ||
+    role === 'dr_sami' ||
+    role === 'zombie_researcher' ||
+    role === 'karim_zombie' ||
+    role === 'employee_victim';
+
+  const scaleFactor = isMutant ? 1.2 : role === 'commander_tariq' ? 1.07 : 1.0;
 
   const root = new THREE.Group();
   root.scale.setScalar(scaleFactor);
@@ -114,144 +163,301 @@ export function createArticulatedCharacter(
   const outfitMat =
     role === 'zombie_researcher' ||
     role === 'karim_zombie' ||
-    role === 'karim_cured'
+    role === 'employee_victim'
       ? mats.labCoatStained
-      : role === 'dr_sami'
+      : role === 'dr_sami' || role === 'player_cutscene'
         ? mats.labCoat
-        : role === 'zombie_security'
-          ? mats.securityUniform
-          : role === 'commander_tariq'
-            ? mats.commanderArmor
-            : role === 'player_cutscene'
-              ? mats.labCoat
-              : mats.labCoatStained;
+        : role === 'commander_tariq'
+          ? mats.commanderArmor
+          : mats.securityUniform;
 
   const pantsMat =
-    role === 'commander_tariq' || role === 'zombie_security'
+    role === 'commander_tariq' || role === 'zombie_security' || role === 'karim_cured'
       ? mats.securityUniform
-      : mats.concreteDark;
+      : mats.tacticalCloth;
 
   const hips = new THREE.Group();
   hips.position.y = 0.92;
   root.add(hips);
 
-  // Pelvis sculpted capsule
+  // Pelvis & Belt assembly (seamless transition to waist & thighs)
   const pelvisMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.155, 16, 12),
+    new THREE.SphereGeometry(0.156, 18, 14),
     pantsMat,
   );
-  pelvisMesh.scale.set(1.15, 0.78, 0.85);
+  pelvisMesh.scale.set(1.18, 0.78, 0.86);
   pelvisMesh.castShadow = true;
   hips.add(pelvisMesh);
 
   // Torso group
   const torso = new THREE.Group();
-  torso.position.y = 0.04;
+  torso.position.y = 0.03;
   hips.add(torso);
 
-  const torsoGeo = createContouredTorsoGeo(
-    0.135,
-    isMutant ? 0.21 : 0.175,
-    isMutant ? 0.22 : 0.185,
-    0.54,
+  // Inner shirt/undersuit for layered depth
+  const underShirt = new THREE.Mesh(
+    createContouredTorsoGeo(0.132, isMutant ? 0.215 : 0.172, isMutant ? 0.23 : 0.184, 0.54),
+    isTactical ? mats.tacticalCloth : isMutant ? mats.skinMutant : mats.tacticalCloth,
   );
-  const torsoMesh = new THREE.Mesh(torsoGeo, outfitMat);
-  torsoMesh.castShadow = true;
-  torsoMesh.receiveShadow = true;
-  torso.add(torsoMesh);
+  underShirt.castShadow = true;
+  underShirt.receiveShadow = true;
+  torso.add(underShirt);
 
-  // Blood splatter / tactical vest accents
-  if (isZombie || role === 'employee_victim') {
-    const bloodPatch = new THREE.Mesh(
-      new THREE.SphereGeometry(0.095, 12, 10),
-      mats.bloodMat,
+  // Outer Coat / Jacket Panels (open front V-cut on lab personnel so torso isn't a plain white blob!)
+  if (isLabPersonnel) {
+    const coatBack = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.185, 0.205, 0.62, 16, 1, false, Math.PI * 0.22, Math.PI * 1.56),
+      outfitMat,
     );
-    bloodPatch.position.set(0.04, 0.3, 0.11);
-    bloodPatch.scale.set(1.1, 1.4, 0.32);
-    torso.add(bloodPatch);
+    coatBack.scale.set(1.18, 1.0, 0.82);
+    coatBack.position.set(0, 0.2, -0.01);
+    coatBack.castShadow = true;
+    coatBack.receiveShadow = true;
+    torso.add(coatBack);
+
+    // Coat lapels & ID badge on chest
+    [-1, 1].forEach((side) => {
+      const lapel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.055, 0.34, 0.025),
+        outfitMat,
+      );
+      lapel.position.set(side * 0.075, 0.34, 0.125);
+      lapel.rotation.z = side * 0.18;
+      lapel.rotation.y = side * 0.2;
+      torso.add(lapel);
+    });
+
+    const idBadge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.048, 0.068, 0.008),
+      mats.emissiveCyan,
+    );
+    idBadge.position.set(-0.085, 0.37, 0.145);
+    torso.add(idBadge);
   }
 
-  if (
-    role === 'zombie_security' ||
-    role === 'commander_tariq' ||
-    role === 'karim_cured'
-  ) {
+  // Tactical Chest Rig / Kevlar Vest + Pouches + Shoulder Straps
+  if (isTactical || role === 'player_cutscene') {
     const vestMat =
-      role === 'commander_tariq' ? mats.commanderArmor : mats.gunPolymer;
+      role === 'commander_tariq'
+        ? mats.commanderArmor
+        : role === 'player_cutscene'
+          ? mats.kevlarWeave
+          : mats.kevlarWeave;
+
     const frontPlate = new THREE.Mesh(
-      createArmorPlateGeo(0.28, 0.34, 0.055),
+      createArmorPlateGeo(0.285, 0.34, 0.058),
       vestMat,
     );
-    frontPlate.position.set(0, 0.31, 0.12);
+    frontPlate.position.set(0, 0.31, 0.122);
     frontPlate.castShadow = true;
     torso.add(frontPlate);
 
     const backPlate = new THREE.Mesh(
-      createArmorPlateGeo(0.27, 0.34, 0.045),
+      createArmorPlateGeo(0.275, 0.35, 0.05),
       vestMat,
     );
-    backPlate.position.set(0, 0.31, -0.115);
+    backPlate.position.set(0, 0.31, -0.118);
+    backPlate.castShadow = true;
     torso.add(backPlate);
-  }
 
-  if (role === 'commander_tariq') {
-    // Shoulder pauldrons
-    [-1, 1].forEach((side) => {
-      const pauldron = new THREE.Mesh(
-        new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
-        mats.commanderArmor,
+    // Magazine Pouches along lower chest
+    [-0.08, 0, 0.08].forEach((px) => {
+      const pouch = new THREE.Mesh(
+        new THREE.BoxGeometry(0.058, 0.11, 0.045),
+        mats.gunPolymer,
       );
-      pauldron.position.set(side * 0.23, 0.48, 0);
-      pauldron.rotation.z = -side * 0.45;
-      pauldron.castShadow = true;
-      torso.add(pauldron);
+      pouch.position.set(px, 0.21, 0.165);
+      pouch.castShadow = true;
+      torso.add(pouch);
+    });
+
+    // Shoulder webbing straps
+    [-1, 1].forEach((side) => {
+      const strap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.058, 0.04, 0.26),
+        mats.strapLeather,
+      );
+      strap.position.set(side * 0.095, 0.495, 0);
+      torso.add(strap);
     });
   }
 
-  // Neck + Sculpted Head
+  if (role === 'commander_tariq') {
+    // Heavy Exo Shoulder Pauldrons + Shoulder Radio Antenna
+    [-1, 1].forEach((side) => {
+      const pauldron = new THREE.Mesh(
+        new THREE.SphereGeometry(0.115, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+        mats.commanderArmor,
+      );
+      pauldron.position.set(side * 0.225, 0.48, 0);
+      pauldron.rotation.z = -side * 0.48;
+      pauldron.castShadow = true;
+      torso.add(pauldron);
+    });
+
+    const radioBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.11, 0.04),
+      mats.gunMetal,
+    );
+    radioBox.position.set(-0.14, 0.44, -0.15);
+    torso.add(radioBox);
+    const antenna = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.004, 0.006, 0.24, 8),
+      mats.gunPolymer,
+    );
+    antenna.position.set(-0.14, 0.58, -0.15);
+    torso.add(antenna);
+  }
+
+  // Horror Gore Details on Zombies (exposed ribs, wet blood lesions, dorsal mutant spines)
+  if (isZombie || role === 'employee_victim') {
+    const chestWound = new THREE.Mesh(
+      new THREE.SphereGeometry(0.095, 12, 10),
+      mats.bloodMat,
+    );
+    chestWound.position.set(0.035, 0.31, 0.132);
+    chestWound.scale.set(1.2, 1.45, 0.28);
+    torso.add(chestWound);
+
+    // Exposed bone ribs across the wound
+    for (let r = 0; r < 3; r++) {
+      const rib = new THREE.Mesh(
+        new THREE.TorusGeometry(0.055, 0.008, 6, 12, Math.PI * 0.65),
+        mats.boneMat,
+      );
+      rib.position.set(0.03, 0.27 + r * 0.038, 0.115);
+      rib.rotation.x = Math.PI * 0.45;
+      torso.add(rib);
+    }
+  }
+
+  if (isMutant) {
+    // Protruding bio-mutant dorsal spines + glowing bio-lesion nodules
+    for (let s = 0; s < 4; s++) {
+      const spine = new THREE.Mesh(
+        new THREE.ConeGeometry(0.032, 0.18, 7),
+        mats.boneMat,
+      );
+      spine.position.set(
+        (s % 2 === 0 ? 1 : -1) * 0.045,
+        0.22 + s * 0.09,
+        -0.16,
+      );
+      spine.rotation.x = -0.95;
+      spine.castShadow = true;
+      torso.add(spine);
+    }
+    const bioNode = new THREE.Mesh(
+      new THREE.SphereGeometry(0.065, 10, 8),
+      mats.emissiveBio,
+    );
+    bioNode.position.set(-0.12, 0.42, 0.11);
+    torso.add(bioNode);
+  }
+
+  // Tactical Belt + Sidearm Holster + Magazine Drop Pouch
+  const belt = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.162, 0.166, 0.062, 18),
+    mats.strapLeather,
+  );
+  belt.scale.set(1.18, 1.0, 0.8);
+  belt.position.set(0, 0.05, 0);
+  torso.add(belt);
+
+  const beltBuckle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.055, 0.048, 0.02),
+    mats.brushedSteel,
+  );
+  beltBuckle.position.set(0, 0.05, 0.135);
+  torso.add(beltBuckle);
+
+  if (!isMutant) {
+    const holster = new THREE.Mesh(
+      new THREE.BoxGeometry(0.048, 0.14, 0.09),
+      mats.gunPolymer,
+    );
+    holster.position.set(0.19, -0.04, 0.015);
+    torso.add(holster);
+  }
+
+  // Neck + Sculpted Anatomical Head
   const neck = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.058, 0.068, 0.11, 14),
+    new THREE.CylinderGeometry(0.056, 0.068, 0.11, 14),
     skinMat,
   );
   neck.position.set(0, 0.56, 0.01);
   torso.add(neck);
 
   const head = new THREE.Group();
-  head.position.set(0, 0.62, 0.02);
+  head.position.set(0, 0.625, 0.02);
   torso.add(head);
 
-  // Cranium
   const cranium = new THREE.Mesh(
-    new THREE.SphereGeometry(0.115, 20, 16),
+    new THREE.SphereGeometry(0.112, 22, 18),
     skinMat,
   );
-  cranium.position.y = 0.095;
-  cranium.scale.set(0.92, 1.08, 1.04);
+  cranium.position.y = 0.098;
+  cranium.scale.set(0.9, 1.08, 1.06);
   cranium.castShadow = true;
   head.add(cranium);
 
-  // Jaw / chin
-  const jaw = new THREE.Mesh(
-    new THREE.SphereGeometry(0.082, 14, 12),
-    skinMat,
-  );
-  jaw.position.set(0, 0.032, 0.036);
-  jaw.scale.set(0.84, 0.78, 0.94);
-  head.add(jaw);
+  // Cheekbones for realistic facial structure
+  [-1, 1].forEach((side) => {
+    const cheek = new THREE.Mesh(
+      new THREE.SphereGeometry(0.036, 10, 8),
+      skinMat,
+    );
+    cheek.position.set(side * 0.054, 0.072, 0.078);
+    cheek.scale.set(1.1, 0.85, 0.8);
+    head.add(cheek);
+  });
 
-  // Brow & Nose bridge for realistic facial silhouette
-  const brow = new THREE.Mesh(
-    new THREE.BoxGeometry(0.135, 0.022, 0.045),
+  // Articulated Lower Jaw Group (enables zombie snarl animation!)
+  const jawGroup = new THREE.Group();
+  jawGroup.position.set(0, 0.058, 0.02);
+  head.add(jawGroup);
+
+  const jaw = new THREE.Mesh(
+    new THREE.SphereGeometry(0.074, 14, 12),
     skinMat,
   );
-  brow.position.set(0, 0.125, 0.095);
+  jaw.position.set(0, -0.024, 0.028);
+  jaw.scale.set(0.84, 0.72, 0.96);
+  jawGroup.add(jaw);
+
+  if (isZombie) {
+    // Dark bloody mouth interior + jagged teeth
+    const mouthCavity = new THREE.Mesh(
+      new THREE.BoxGeometry(0.062, 0.028, 0.034),
+      mats.bloodMat,
+    );
+    mouthCavity.position.set(0, 0.002, 0.076);
+    jawGroup.add(mouthCavity);
+
+    for (let t = -2; t <= 2; t++) {
+      const tooth = new THREE.Mesh(
+        new THREE.ConeGeometry(0.0045, 0.014, 5),
+        mats.boneMat,
+      );
+      tooth.position.set(t * 0.011, 0.011, 0.088);
+      jawGroup.add(tooth);
+    }
+  }
+
+  // Sculpted Brow Ridge + Nose Bridge
+  const brow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.132, 0.022, 0.048),
+    skinMat,
+  );
+  brow.position.set(0, 0.128, 0.092);
+  brow.rotation.x = isZombie ? 0.18 : 0.05;
   head.add(brow);
 
   const nose = new THREE.Mesh(
-    new THREE.ConeGeometry(0.018, 0.055, 8),
+    new THREE.ConeGeometry(0.017, 0.056, 8),
     skinMat,
   );
-  nose.position.set(0, 0.088, 0.118);
+  nose.position.set(0, 0.09, 0.118);
   nose.rotation.x = Math.PI * 0.42;
   head.add(nose);
 
@@ -261,118 +467,122 @@ export function createArticulatedCharacter(
       new THREE.SphereGeometry(0.022, 8, 8),
       skinMat,
     );
-    ear.scale.set(0.45, 1.25, 0.75);
-    ear.position.set(side * 0.105, 0.092, 0.0);
+    ear.scale.set(0.42, 1.25, 0.75);
+    ear.position.set(side * 0.102, 0.094, -0.004);
     head.add(ear);
   });
 
-  // Zombie snarl mouth & teeth
-  if (isZombie) {
-    const mouth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.068, 0.026, 0.024),
-      mats.bloodMat,
-    );
-    mouth.position.set(0, 0.042, 0.104);
-    head.add(mouth);
-  }
+  // Recessed Eye Sockets + Detailed Eyes
+  const socketMat = mats.gunPolymer;
+  const eyeMat = isMutant
+    ? mats.emissiveBio
+    : isZombie
+      ? mats.emissiveRed
+      : mats.gunPolymer;
 
-  // Eyes (glowing bio-infected eyes for zombies, natural for humans)
-  const eyeMat = isZombie ? mats.emissiveRed : mats.gunPolymer;
   [-1, 1].forEach((side) => {
-    const eye = new THREE.Mesh(
-      new THREE.SphereGeometry(isZombie ? 0.014 : 0.012, 10, 8),
-      eyeMat,
+    const socket = new THREE.Mesh(
+      new THREE.SphereGeometry(0.021, 10, 8),
+      socketMat,
     );
-    eye.position.set(side * 0.04, 0.108, 0.098);
-    head.add(eye);
+    socket.scale.set(1.1, 0.78, 0.55);
+    socket.position.set(side * 0.039, 0.108, 0.092);
+    head.add(socket);
+
+    const eyeball = new THREE.Mesh(
+      new THREE.SphereGeometry(isZombie ? 0.012 : 0.011, 10, 8),
+      isZombie ? eyeMat : mats.labCoat,
+    );
+    eyeball.position.set(side * 0.039, 0.108, 0.097);
+    head.add(eyeball);
+
+    if (!isZombie) {
+      const iris = new THREE.Mesh(
+        new THREE.SphereGeometry(0.006, 8, 8),
+        mats.gunPolymer,
+      );
+      iris.position.set(side * 0.039, 0.108, 0.104);
+      head.add(iris);
+    }
   });
 
-  // Tactical belt + holster + lab coat collar
-  const belt = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.158, 0.162, 0.055, 16),
-    mats.gunPolymer,
-  );
-  belt.scale.set(1.16, 1.0, 0.78);
-  belt.position.set(0, 0.06, 0);
-  torso.add(belt);
-
-  if (!isZombie || role === 'zombie_security') {
-    const holster = new THREE.Mesh(
-      new THREE.BoxGeometry(0.05, 0.13, 0.085),
-      mats.gunPolymer,
-    );
-    holster.position.set(0.185, -0.02, 0.02);
-    torso.add(holster);
-  }
-
-  if (role === 'player_cutscene' || role === 'dr_sami' || role === 'zombie_researcher') {
-    const lapel = new THREE.Mesh(
-      new THREE.TorusGeometry(0.095, 0.018, 8, 16, Math.PI * 1.4),
-      mats.labCoat,
-    );
-    lapel.rotation.x = Math.PI * 0.42;
-    lapel.rotation.z = Math.PI * 0.8;
-    lapel.position.set(0, 0.51, 0.02);
-    torso.add(lapel);
-  }
-
-  // Hair / Helmet / Glasses per role
+  // Helmet / Visor / Sculpted Hair
   if (role === 'commander_tariq' || role === 'zombie_security') {
     const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.126, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
-      role === 'commander_tariq' ? mats.commanderArmor : mats.gunPolymer,
+      new THREE.SphereGeometry(0.128, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      role === 'commander_tariq' ? mats.commanderArmor : mats.kevlarWeave,
     );
-    helmet.position.set(0, 0.105, -0.005);
+    helmet.position.set(0, 0.108, -0.006);
     helmet.castShadow = true;
     head.add(helmet);
 
+    // Tactical NVG / Helmet Mount + Side Rails
+    const nvgMount = new THREE.Mesh(
+      new THREE.BoxGeometry(0.038, 0.034, 0.035),
+      mats.gunMetal,
+    );
+    nvgMount.position.set(0, 0.17, 0.11);
+    head.add(nvgMount);
+
     const visor = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16, 1, true, -Math.PI * 0.35, Math.PI * 0.7),
+      new THREE.CylinderGeometry(0.121, 0.121, 0.048, 18, 1, true, -Math.PI * 0.36, Math.PI * 0.72),
       role === 'commander_tariq' ? mats.emissiveAmber : mats.glassContainment,
     );
-    visor.position.set(0, 0.105, 0.01);
+    visor.position.set(0, 0.106, 0.012);
     head.add(visor);
-  } else {
+  } else if (!isMutant) {
     const hairMat =
       role === 'dr_sami'
-        ? new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 })
-        : new THREE.MeshStandardMaterial({ color: 0x1e1b18, roughness: 0.8 });
+        ? new THREE.MeshStandardMaterial({ color: 0xb8c2ce, roughness: 0.72 })
+        : new THREE.MeshStandardMaterial({ color: 0x191614, roughness: 0.78 });
     const hairCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.118, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      new THREE.SphereGeometry(0.118, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.54),
       hairMat,
     );
-    hairCap.position.set(0, 0.104, -0.006);
+    hairCap.position.set(0, 0.106, -0.008);
     head.add(hairCap);
+
+    // Front hair tuft so silhouette looks natural, not a painted bowl
+    const tuft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.035, 0.055),
+      hairMat,
+    );
+    tuft.position.set(0, 0.175, 0.068);
+    tuft.rotation.x = 0.25;
+    head.add(tuft);
   }
 
   if (role === 'dr_sami') {
-    // Scientist glasses frame
-    const frameMat = mats.brushedSteel;
     [-1, 1].forEach((side) => {
       const rim = new THREE.Mesh(
-        new THREE.TorusGeometry(0.024, 0.004, 8, 16),
-        frameMat,
+        new THREE.TorusGeometry(0.023, 0.0038, 8, 16),
+        mats.brushedSteel,
       );
-      rim.position.set(side * 0.04, 0.108, 0.112);
+      rim.position.set(side * 0.039, 0.108, 0.113);
       head.add(rim);
     });
   }
 
-  // Arms (Shoulder -> Upper Arm -> Elbow -> Forearm -> Hand)
+  // Arms (Integrated deltoid cap -> bicep -> elbow pad -> forearm -> sculpted fingers)
   const buildArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * (isMutant ? 0.24 : 0.205), 0.48, 0);
+    shoulder.position.set(side * (isMutant ? 0.24 : 0.205), 0.47, 0);
     torso.add(shoulder);
 
-    const shoulderCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.062, 12, 10),
-      outfitMat,
+    const upperMat = isMutant ? skinMat : outfitMat;
+    const forearmMat =
+      isMutant || (isZombie && side === 1) ? skinMat : outfitMat;
+
+    const deltoid = new THREE.Mesh(
+      new THREE.SphereGeometry(0.068, 14, 10),
+      upperMat,
     );
-    shoulder.add(shoulderCap);
+    deltoid.scale.set(0.95, 1.15, 0.95);
+    shoulder.add(deltoid);
 
     const upperArm = new THREE.Mesh(
-      createLatheLimb(0.056, 0.05, 0.043, 0.29),
-      outfitMat,
+      createLatheLimb(0.06, 0.052, 0.044, 0.29),
+      upperMat,
     );
     upperArm.castShadow = true;
     shoulder.add(upperArm);
@@ -382,24 +592,24 @@ export function createArticulatedCharacter(
     shoulder.add(elbow);
 
     const elbowJoint = new THREE.Mesh(
-      new THREE.SphereGeometry(0.042, 10, 8),
-      isMutant ? skinMat : outfitMat,
+      new THREE.SphereGeometry(0.044, 12, 10),
+      isTactical ? mats.gunPolymer : forearmMat,
     );
     elbow.add(elbowJoint);
 
     const forearm = new THREE.Mesh(
-      createLatheLimb(0.043, 0.039, 0.031, 0.27),
-      role === 'zombie_mutant' ? skinMat : outfitMat,
+      createLatheLimb(0.045, 0.04, 0.031, 0.26),
+      forearmMat,
     );
     forearm.castShadow = true;
     elbow.add(forearm);
 
-    const hand = new THREE.Mesh(
-      new THREE.SphereGeometry(0.036, 10, 8),
-      skinMat,
+    const hand = createSculptedHand(
+      isTactical && !isZombie ? mats.gunPolymer : skinMat,
+      isZombie,
+      side,
     );
-    hand.position.set(0, -0.28, 0.01);
-    hand.scale.set(0.85, 1.25, 0.65);
+    hand.position.set(0, -0.26, 0.006);
     elbow.add(hand);
 
     return { shoulder, elbow };
@@ -408,47 +618,55 @@ export function createArticulatedCharacter(
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
 
-  // Legs (Hip -> Thigh -> Knee -> Shin -> Tactical Boot)
+  // Legs (Hip -> Thigh + Drop-leg straps -> Knee Pad -> Shin -> Tactical Combat Boot)
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.1, -0.04, 0);
+    hip.position.set(side * 0.105, -0.04, 0);
     hips.add(hip);
 
     const thigh = new THREE.Mesh(
-      createLatheLimb(0.082, 0.072, 0.056, 0.43),
+      createLatheLimb(0.086, 0.074, 0.058, 0.43),
       pantsMat,
     );
     thigh.castShadow = true;
     hip.add(thigh);
 
+    if (isTactical || role === 'player_cutscene') {
+      const thighStrap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075, 0.073, 0.038, 12),
+        mats.strapLeather,
+      );
+      thighStrap.position.set(0, -0.2, 0);
+      hip.add(thighStrap);
+    }
+
     const knee = new THREE.Group();
     knee.position.set(0, -0.43, 0);
     hip.add(knee);
 
-    const kneeCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 10, 8),
-      role === 'commander_tariq' || role === 'zombie_security'
-        ? mats.gunPolymer
-        : pantsMat,
+    const kneePad = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.095, 0.065),
+      isTactical || role === 'player_cutscene' ? mats.gunPolymer : pantsMat,
     );
-    knee.add(kneeCap);
+    kneePad.position.set(0, 0, 0.025);
+    knee.add(kneePad);
 
     const shin = new THREE.Mesh(
-      createLatheLimb(0.056, 0.052, 0.039, 0.4),
+      createLatheLimb(0.058, 0.053, 0.041, 0.4),
       pantsMat,
     );
     shin.castShadow = true;
     knee.add(shin);
 
-    // Sculpted boot
+    // Sculpted Combat Boot with sole tread
     const bootShape = new THREE.Shape();
-    bootShape.moveTo(-0.046, -0.05);
-    bootShape.lineTo(0.046, -0.05);
-    bootShape.lineTo(0.04, 0.14);
-    bootShape.lineTo(-0.04, 0.14);
+    bootShape.moveTo(-0.048, -0.055);
+    bootShape.lineTo(0.048, -0.055);
+    bootShape.lineTo(0.042, 0.145);
+    bootShape.lineTo(-0.042, 0.145);
     bootShape.closePath();
     const bootGeo = new THREE.ExtrudeGeometry(bootShape, {
-      depth: 0.075,
+      depth: 0.082,
       bevelEnabled: true,
       bevelThickness: 0.012,
       bevelSize: 0.01,
@@ -456,7 +674,7 @@ export function createArticulatedCharacter(
     });
     bootGeo.rotateX(Math.PI / 2);
     const boot = new THREE.Mesh(bootGeo, mats.gunPolymer);
-    boot.position.set(0, -0.41, 0.01);
+    boot.position.set(0, -0.41, 0.012);
     boot.castShadow = true;
     knee.add(boot);
 
@@ -466,7 +684,7 @@ export function createArticulatedCharacter(
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
 
-  // Invisible accurate hit volumes for responsive raycasting
+  // Invisible accurate hit volumes for responsive raycasting (IDENTICAL to prior physics!)
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   const headHitMesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.18, 8, 8),
@@ -499,7 +717,7 @@ export function createArticulatedCharacter(
     rightKnee: rightLeg.knee,
     headHitMesh,
     bodyHitMesh,
-    jawMesh: jaw,
+    jawMesh: jawGroup,
   };
 }
 
@@ -512,7 +730,6 @@ export function animateCharacterRig(
   const t = time + phaseOffset;
 
   if (mode === 'lying') {
-    // Rotate flat onto the bed mattress cleanly (hips at local origin so nothing sinks below y=0!)
     rig.root.rotation.x = -Math.PI / 2;
     rig.hips.position.y = 0.0;
     rig.torso.rotation.set(0.02, 0, 0);
@@ -549,6 +766,7 @@ export function animateCharacterRig(
     rig.leftKnee.rotation.set(mode === 'wounded_sit' ? 1.3 : 0, 0, 0);
     rig.rightHip.rotation.set(mode === 'wounded_sit' ? -1.0 : 0, 0, 0);
     rig.rightKnee.rotation.set(mode === 'wounded_sit' ? 1.1 : 0, 0, 0);
+    if (rig.jawMesh) rig.jawMesh.rotation.x = 0.08 + Math.sin(t * 2) * 0.04;
     return;
   }
 
@@ -574,7 +792,6 @@ export function animateCharacterRig(
     rig.hips.position.y = 0.88 + Math.abs(stride) * 0.04;
     rig.torso.rotation.set(0.28 + Math.sin(t * 4.4) * 0.06, limp * 0.14, limp * 0.09);
     rig.head.rotation.set(-0.14 + Math.sin(t * 7.1) * 0.09, Math.cos(t * 3.5) * 0.18, limp * 0.16);
-    // Arms reaching forward like hunting undead
     rig.leftShoulder.rotation.set(-1.18 + Math.sin(t * 4.4) * 0.16, 0.08, -0.1);
     rig.leftElbow.rotation.set(-0.42 + Math.cos(t * 3.8) * 0.12, 0, 0);
     rig.rightShoulder.rotation.set(-1.26 - Math.sin(t * 4.4) * 0.16, -0.08, 0.1);
@@ -583,6 +800,7 @@ export function animateCharacterRig(
     rig.leftKnee.rotation.x = 0.25 + Math.max(0, -stride * 0.55);
     rig.rightHip.rotation.x = -stride * 0.46;
     rig.rightKnee.rotation.x = 0.25 + Math.max(0, stride * 0.55);
+    if (rig.jawMesh) rig.jawMesh.rotation.x = 0.18 + Math.abs(Math.sin(t * 4.5)) * 0.18;
     return;
   }
 
@@ -595,6 +813,7 @@ export function animateCharacterRig(
   rig.leftElbow.rotation.x = -0.5;
   rig.rightShoulder.rotation.set(-1.65 - lunge * 0.45, -0.15, 0.15);
   rig.rightElbow.rotation.x = -0.5;
+  if (rig.jawMesh) rig.jawMesh.rotation.x = 0.34 + Math.abs(lunge) * 0.22;
 }
 
 export interface WeaponViewRig {
@@ -623,8 +842,8 @@ export function createWeaponViewModel(
         ? mats.securityUniform
         : mats.labCoat;
 
-  // Articulated Player Forearms & Tactical Gloves
-  const armGeo = createLatheLimb(0.048, 0.044, 0.036, 0.34);
+  // Articulated Player Forearms & Armored Tactical Gloves
+  const armGeo = createLatheLimb(0.05, 0.044, 0.036, 0.36);
   const rightSleeve = new THREE.Mesh(armGeo, sleeveMat);
   rightSleeve.rotation.set(Math.PI * 0.42, 0, -0.18);
   rightSleeve.position.set(0.11, -0.14, 0.22);
@@ -635,16 +854,22 @@ export function createWeaponViewModel(
   leftSleeve.position.set(-0.14, -0.15, 0.16);
   gunGroup.add(leftSleeve);
 
-  const gloveGeo = new THREE.SphereGeometry(0.036, 12, 10);
-  const rightGlove = new THREE.Mesh(gloveGeo, mats.gunPolymer);
-  rightGlove.scale.set(0.95, 0.85, 1.35);
-  rightGlove.position.set(0.02, -0.05, 0.04);
+  const gloveGeo = new THREE.BoxGeometry(0.068, 0.056, 0.09);
+  const rightGlove = new THREE.Mesh(gloveGeo, mats.kevlarWeave);
+  rightGlove.position.set(0.02, -0.052, 0.04);
   gunGroup.add(rightGlove);
 
-  const leftGlove = new THREE.Mesh(gloveGeo, mats.gunPolymer);
-  leftGlove.scale.set(0.95, 0.85, 1.35);
-  leftGlove.position.set(0, -0.055, -0.13);
+  const leftGlove = new THREE.Mesh(gloveGeo, mats.kevlarWeave);
+  leftGlove.position.set(0, -0.056, -0.13);
   gunGroup.add(leftGlove);
+
+  // Armor wrist cuff accent on tactical gloves
+  const wristPlate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.072, 0.018, 0.035),
+    armorTier === 'commander' ? mats.commanderArmor : mats.brushedSteel,
+  );
+  wristPlate.position.set(0.022, -0.032, 0.055);
+  gunGroup.add(wristPlate);
 
   let muzzleZ = -0.34;
   let muzzleY = 0.02;
@@ -653,7 +878,6 @@ export function createWeaponViewModel(
     leftSleeve.visible = false;
     leftGlove.position.set(-0.015, -0.055, 0.04);
 
-    // Pistol Slide (extruded beveled silhouette)
     const slideShape = new THREE.Shape();
     slideShape.moveTo(-0.016, 0);
     slideShape.lineTo(0.016, 0);
@@ -696,7 +920,14 @@ export function createWeaponViewModel(
     barrel.position.set(0, 0.022, -0.12);
     gunGroup.add(barrel);
 
-    // Glowing tritium front sight
+    // Under-barrel tactical laser sight module
+    const laserBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.02, 0.018, 0.055),
+      mats.gunPolymer,
+    );
+    laserBox.position.set(0, -0.024, -0.16);
+    gunGroup.add(laserBox);
+
     const sight = new THREE.Mesh(
       new THREE.BoxGeometry(0.005, 0.008, 0.008),
       mats.emissiveBio,
@@ -730,7 +961,6 @@ export function createWeaponViewModel(
     suppressor.position.set(0, 0.016, -0.43);
     gunGroup.add(suppressor);
 
-    // Curved SMG magazine
     const magCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, -0.02, -0.14),
       new THREE.Vector3(0, -0.11, -0.15),
@@ -742,7 +972,6 @@ export function createWeaponViewModel(
     );
     gunGroup.add(mag);
 
-    // Reflex red-dot optic
     const opticRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.018, 0.004, 10, 20),
       mats.gunMetal,
@@ -768,7 +997,6 @@ export function createWeaponViewModel(
     receiver.position.set(0, 0.01, -0.11);
     gunGroup.add(receiver);
 
-    // Wood stock
     const stockShape = new THREE.Shape();
     stockShape.moveTo(0, 0.02);
     stockShape.lineTo(0.18, 0.01);
@@ -787,7 +1015,6 @@ export function createWeaponViewModel(
     const stock = new THREE.Mesh(stockGeo, mats.woodGrain);
     gunGroup.add(stock);
 
-    // Wood handguard
     const handguard = new THREE.Mesh(
       new THREE.CylinderGeometry(0.022, 0.024, 0.19, 12),
       mats.woodGrain,
@@ -796,7 +1023,6 @@ export function createWeaponViewModel(
     handguard.position.set(0, 0.014, -0.33);
     gunGroup.add(handguard);
 
-    // Barrel + Gas tube
     const barrel = new THREE.Mesh(
       new THREE.CylinderGeometry(0.009, 0.011, 0.34, 12),
       mats.gunMetal,
@@ -813,7 +1039,6 @@ export function createWeaponViewModel(
     gasTube.position.set(0, 0.032, -0.34);
     gunGroup.add(gasTube);
 
-    // Iconic AK-47 curved banana magazine
     const magCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, -0.015, -0.15),
       new THREE.Vector3(0, -0.11, -0.165),
@@ -833,7 +1058,6 @@ export function createWeaponViewModel(
     pistolGrip.rotation.x = 0.28;
     gunGroup.add(pistolGrip);
 
-    // Front iron sight post
     const frontPost = new THREE.Mesh(
       new THREE.CylinderGeometry(0.003, 0.004, 0.028, 8),
       mats.gunMetal,
@@ -845,18 +1069,17 @@ export function createWeaponViewModel(
     muzzleY = 0.012;
   }
 
-  // Muzzle flash star
   const flashMat = new THREE.MeshBasicMaterial({
     color: 0xffb703,
     transparent: true,
     opacity: 0.92,
   });
   const muzzleFlash = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.055, 0),
+    new THREE.OctahedronGeometry(0.06, 0),
     flashMat,
   );
   muzzleFlash.position.set(0, muzzleY, muzzleZ);
-  muzzleFlash.scale.set(1, 1, 2.2);
+  muzzleFlash.scale.set(1, 1, 2.4);
   muzzleFlash.visible = false;
   gunGroup.add(muzzleFlash);
 
@@ -908,7 +1131,6 @@ export function createLabBed(mats: MaterialPalette): THREE.Group {
   frame.receiveShadow = true;
   g.add(frame);
 
-  // Headboard & footboard
   const headboard = new THREE.Mesh(
     new THREE.BoxGeometry(1.26, 0.72, 0.08),
     mats.gunMetal,
@@ -924,7 +1146,6 @@ export function createLabBed(mats: MaterialPalette): THREE.Group {
   footboard.position.set(0, 0.44, 1.1);
   g.add(footboard);
 
-  // Legs leaving clear space underneath for hidden weapon stash
   [
     [-0.54, -1.0],
     [0.54, -1.0],
@@ -964,7 +1185,6 @@ export function createLabBed(mats: MaterialPalette): THREE.Group {
   pillow.position.set(0, 0.59, -0.82);
   g.add(pillow);
 
-  // Stash crate tucked under bed
   const stash = new THREE.Mesh(
     new THREE.BoxGeometry(0.48, 0.16, 0.58),
     mats.commanderArmor,

@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { soundEngine } from './audio';
 import { createMaterialPalette, MaterialPalette } from './materials';
 import {
@@ -128,6 +133,10 @@ export class Sector51Engine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private cinemaPass: ShaderPass | null = null;
+  private dustPoints: THREE.Points | null = null;
   private mats: MaterialPalette;
   private world: BuiltWorld;
   private isSoftwareGl: boolean;
@@ -136,6 +145,9 @@ export class Sector51Engine {
   private frameId = 0;
   private disposed = false;
   private elapsed = 0;
+  private perfTimer = 0;
+  private perfFrames = 0;
+  private qualityTier: 2 | 1 | 0 = 2;
 
   // Game State
   private phase: GamePhase = 'title';
@@ -250,9 +262,9 @@ export class Sector51Engine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75),
     );
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -261,8 +273,9 @@ export class Sector51Engine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x090d14);
-    this.scene.fog = new THREE.FogExp2(0x090d14, 0.016);
+    this.scene.background = new THREE.Color(0x070a10);
+    // Dense cinematic bio-horror fog blending corridors & Nevada perimeter
+    this.scene.fog = new THREE.FogExp2(0x070a10, 0.024);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -277,8 +290,13 @@ export class Sector51Engine {
 
     this.mats = createMaterialPalette(this.renderer, this.isSoftwareGl);
     this.setupLighting();
+    this.setupAtmosphericDust();
     this.world = buildArea51World(this.mats);
     this.scene.add(this.world.group);
+
+    if (!this.isSoftwareGl) {
+      this.setupPostProcessing(w, h);
+    }
 
     // Story NPC Rigs
     this.introPlayerRig = createArticulatedCharacter('player_cutscene', this.mats);
@@ -322,16 +340,17 @@ export class Sector51Engine {
   }
 
   private setupLighting() {
-    const hemi = new THREE.HemisphereLight(0x88b4e6, 0x261d17, 0.85);
+    const hemi = new THREE.HemisphereLight(0x7daae0, 0x241b15, 0.78);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffeedd, 1.35);
-    keyLight.position.set(28, 42, 22);
+    const keyLight = new THREE.DirectionalLight(0xffe7cf, 1.48);
+    keyLight.position.set(28, 44, 22);
     keyLight.castShadow = !this.isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.radius = 3.2;
     keyLight.shadow.camera.near = 5;
-    keyLight.shadow.camera.far = 110;
-    const d = 32;
+    keyLight.shadow.camera.far = 115;
+    const d = 34;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
@@ -340,12 +359,88 @@ export class Sector51Engine {
     keyLight.shadow.normalBias = 0.02;
     this.scene.add(keyLight);
 
-    // Player tactical flashlight attached to camera
-    const flashlight = new THREE.SpotLight(0xfff4e0, 2.2, 28, Math.PI / 4.8, 0.45, 1.4);
-    flashlight.position.set(0, 0, 0);
-    flashlight.target.position.set(0, 0, -10);
+    // Cool Rim Backlight to sculpt character & zombie silhouettes against dark corridors
+    const rimLight = new THREE.DirectionalLight(0x5288d6, 0.62);
+    rimLight.position.set(-24, 18, -26);
+    this.scene.add(rimLight);
+
+    // Player tactical weapon flashlight attached to camera
+    const flashlight = new THREE.SpotLight(0xfff1dc, 2.75, 32, Math.PI / 4.6, 0.52, 1.35);
+    flashlight.position.set(0, -0.08, 0);
+    flashlight.target.position.set(0, -0.1, -10);
     this.camera.add(flashlight);
     this.camera.add(flashlight.target);
+  }
+
+  private setupAtmosphericDust() {
+    const count = 240;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 30;
+      positions[i * 3 + 1] = 0.3 + Math.random() * 17.5;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 26;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xd8e6f5,
+      size: 0.075,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+    this.dustPoints = new THREE.Points(geo, mat);
+    this.scene.add(this.dustPoints);
+  }
+
+  private setupPostProcessing(w: number, h: number) {
+    const composer = new EffectComposer(this.renderer);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+
+    // Half-resolution bloom keeps Lenovo Tab M10 GPU cool while lighting emissive sirens & muzzle flashes
+    const bloom = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+      0.42,
+      0.48,
+      0.84,
+    );
+    composer.addPass(bloom);
+
+    const CinemaGradeShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        vignetteStrength: { value: 0.38 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float vignetteStrength;
+        varying vec2 vUv;
+        void main() {
+          vec4 col = texture2D(tDiffuse, vUv);
+          vec2 uv = vUv - 0.5;
+          float dist = dot(uv, uv);
+          float vig = 1.0 - smoothstep(0.18, 0.72, dist) * vignetteStrength;
+          // Subtle cinematic contrast & cold shadow tint
+          col.rgb = pow(max(col.rgb, vec3(0.0)), vec3(1.03));
+          col.rgb *= vig;
+          gl_FragColor = vec4(col.rgb, col.a);
+        }
+      `,
+    };
+    const cinema = new ShaderPass(CinemaGradeShader);
+    composer.addPass(cinema);
+    composer.addPass(new OutputPass());
+
+    this.composer = composer;
+    this.bloomPass = bloom;
+    this.cinemaPass = cinema;
   }
 
   private spawnInitialZombies() {
@@ -458,6 +553,12 @@ export class Sector51Engine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.composer) {
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    }
   };
 
   private onPointerLockChange = () => {
@@ -1172,11 +1273,34 @@ export class Sector51Engine {
       const rawDt = this.clock.getDelta();
       const dt = Math.min(rawDt, 0.05);
 
+      // Adaptive Performance Scaler for Android tablets (Lenovo Tab M10 3rd Gen)
+      if (!this.isSoftwareGl) {
+        this.perfTimer += rawDt;
+        this.perfFrames += 1;
+        if (this.perfTimer >= 2.2 && this.perfFrames > 8) {
+          const avgMs = (this.perfTimer / this.perfFrames) * 1000;
+          if (avgMs > 34 && this.qualityTier > 0) {
+            this.qualityTier = 0;
+            this.renderer.setPixelRatio(1);
+            if (this.bloomPass) this.bloomPass.enabled = false;
+          } else if (avgMs > 24 && this.qualityTier === 2) {
+            this.qualityTier = 1;
+            this.renderer.setPixelRatio(1.15);
+            if (this.bloomPass) this.bloomPass.strength = 0.28;
+          }
+          this.perfTimer = 0;
+          this.perfFrames = 0;
+        }
+      }
+
       if (this.hitstopTimer > 0) {
         this.hitstopTimer -= dt;
       } else {
         this.elapsed += dt;
         this.updateWorldAnimations(dt);
+        if (this.dustPoints) {
+          this.dustPoints.rotation.y = this.elapsed * 0.018;
+        }
         if (this.phase === 'title') {
           this.updateTitleCamera(dt);
         } else if (this.phase === 'intro') {
@@ -1186,7 +1310,11 @@ export class Sector51Engine {
         }
       }
 
-      this.renderer.render(this.scene, this.camera);
+      if (this.composer && !this.isSoftwareGl && this.qualityTier > 0) {
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
 
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
@@ -1936,6 +2064,11 @@ export class Sector51Engine {
     window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
+    if (this.dustPoints) {
+      this.dustPoints.geometry.dispose();
+      (this.dustPoints.material as THREE.Material).dispose();
+    }
+    this.composer?.dispose();
     this.mats.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

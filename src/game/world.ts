@@ -340,18 +340,50 @@ export function buildArea51World(mats: MaterialPalette): BuiltWorld {
     addWall(BUILDING_HALF_X, fy, 0, 0.5, FLOOR_HEIGHT, BUILDING_HALF_Z * 2, f);
 
     // Overhead warm/cool laboratory light fixtures + red emergency beacon
-    const emLight = new THREE.PointLight(f === 0 ? 0xff4433 : 0x8ad8ff, 3.8, 22, 1.4);
+    const emLight = new THREE.PointLight(f === 0 ? 0xff4433 : 0x8ad8ff, 4.4, 24, 1.35);
     emLight.position.set(0, fy + FLOOR_HEIGHT - 0.55, 0);
     group.add(emLight);
     emergencyLights.push(emLight);
 
-    // Emissive ceiling strip
+    // Emissive ceiling strip + industrial housing
+    const housing = new THREE.Mesh(
+      new THREE.BoxGeometry(10.3, 0.16, 0.55),
+      mats.gunMetal,
+    );
+    housing.position.set(0, fy + FLOOR_HEIGHT - 0.24, 0);
+    group.add(housing);
+
     const tube = new THREE.Mesh(
       new THREE.BoxGeometry(10, 0.12, 0.35),
       f === 0 ? mats.emissiveRed : mats.emissiveCyan,
     );
     tube.position.set(0, fy + FLOOR_HEIGHT - 0.32, 0);
     group.add(tube);
+
+    // Soft volumetric light shaft falling from ceiling fixture
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: f === 0 ? 0xff4433 : 0x7dd3fc,
+      transparent: true,
+      opacity: 0.065,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 2.6, FLOOR_HEIGHT - 0.4, 14, 1, true),
+      shaftMat,
+    );
+    shaft.position.set(0, fy + (FLOOR_HEIGHT - 0.4) * 0.5, 0);
+    group.add(shaft);
+
+    // Structural ceiling support girders
+    [-8, 0, 8].forEach((gz) => {
+      const girder = new THREE.Mesh(
+        new THREE.BoxGeometry(BUILDING_HALF_X * 1.9, 0.24, 0.32),
+        mats.concreteDark,
+      );
+      girder.position.set(0, fy + FLOOR_HEIGHT - 0.18, gz);
+      group.add(girder);
+    });
   }
 
   // Floor 4 Rooftop Battlements (height 1.35m so player sees the massive perimeter wall & towers!)
@@ -551,12 +583,29 @@ export function buildArea51World(mats: MaterialPalette): BuiltWorld {
   });
 
   const bloodPool = new THREE.Mesh(
-    new THREE.CircleGeometry(1.1, 16),
+    new THREE.CircleGeometry(1.25, 20),
     mats.bloodMat,
   );
   bloodPool.rotation.x = -Math.PI / 2;
   bloodPool.position.set(-2.1, 0.02, 4.9);
   group.add(bloodPool);
+
+  // Additional realistic hallway blood smears & containment hazard strip
+  const bloodSmear = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, 0.65),
+    mats.bloodMat,
+  );
+  bloodSmear.rotation.x = -Math.PI / 2;
+  bloodSmear.rotation.z = 0.38;
+  bloodSmear.position.set(-3.2, 0.022, 5.4);
+  group.add(bloodSmear);
+
+  const corridorTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.04, 24),
+    mats.hazardStripe,
+  );
+  corridorTrim.position.set(-6.1, 0.02, 0);
+  group.add(corridorTrim);
 
   // =====================================================
   // FLOOR 2: BIO-LABS, CONTAINMENT & ANTIDOTE SYNTHESIS
